@@ -5,6 +5,7 @@ import type { Redis } from "ioredis";
 import type { Collection, Db } from "mongodb";
 import type { MessageDocument } from "@katsapp/db-mongo";
 import type { PrismaClient } from "@katsapp/db-postgres";
+import { z } from "zod";
 import {
   CreateDirectChatSchema,
   CreateGroupChatSchema,
@@ -151,7 +152,16 @@ export function buildApiGatewayApp(deps: ApiGatewayDeps): FastifyInstance {
     return reply.code(200).send({ loggedOut: true });
   });
 
-  // 2. Profile, Contacts & Conversations (Authenticated via JWT -> social-service)
+  // 2. Profile, Lookup, Contacts & Conversations (Authenticated via JWT -> social-service)
+  app.get("/v1/users/lookup", { preHandler: requireAuth }, async (request, reply) => {
+    const { phoneOrEmail } = request.query as { phoneOrEmail?: string };
+    const res = await deps.socialClient.forward(
+      "GET",
+      `/internal/users/lookup?phoneOrEmail=${encodeURIComponent(phoneOrEmail ?? "")}`
+    );
+    return reply.code(res.status).send(res.body);
+  });
+
   app.get("/v1/users/me", { preHandler: requireAuth }, async (request, reply) => {
     const res = await deps.socialClient.forward(
       "GET",
@@ -280,6 +290,19 @@ export function buildApiGatewayApp(deps: ApiGatewayDeps): FastifyInstance {
     }
   );
 
+  app.patch("/v1/conversations/:id/mute", { preHandler: requireAuth }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = z.object({ isMuted: z.boolean() }).safeParse(request.body);
+    if (!parsed.success || !UuidSchema.safeParse(id).success) {
+      return reply.code(400).send({ error: "INVALID_INPUT" });
+    }
+    const res = await deps.socialClient.forward("PATCH", `/internal/conversations/${id}/mute`, {
+      userId: request.authUser!.userId,
+      isMuted: parsed.data.isMuted
+    });
+    return reply.code(res.status).send(res.body);
+  });
+
   // 3. Offline Delta Sync
   app.get("/v1/sync/delta", { preHandler: requireAuth }, async (request, reply) => {
     const parsed = SyncDeltaQuerySchema.safeParse(request.query);
@@ -337,6 +360,33 @@ export function buildApiGatewayApp(deps: ApiGatewayDeps): FastifyInstance {
       expiresInSeconds: PRESIGN_EXPIRY_SECONDS
     });
   });
+
+  // 5. Web Push Subscription Registration
+  const PushSubscriptionSchema = z.object({
+    endpoint: z.string().url(),
+    keys: z.object({
+      p256dh: z.string().min(1),
+      auth: z.string().min(1)
+    })
+  });
+
+  app.post(
+    "/v1/notifications/push-subscription",
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const parsed = PushSubscriptionSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: "INVALID_PUSH_SUBSCRIPTION" });
+      }
+      await deps.redis.set(
+        `push:sub:${request.authUser!.userId}`,
+        JSON.stringify(parsed.data),
+        "EX",
+        30 * 24 * 60 * 60
+      );
+      return reply.code(200).send({ saved: true });
+    }
+  );
 
   return app;
 }

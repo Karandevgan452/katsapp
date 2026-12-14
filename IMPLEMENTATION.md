@@ -146,3 +146,64 @@ This document records what was implemented in each phase, key configuration note
    ```bash
    pnpm db:test:down
    ```
+
+---
+
+## Phase 3 — Local-First Next.js Client (`web-client`), Light-Green UI & Direct Media Uploads (`Completed`)
+
+### 1. What Was Built
+
+#### Backend Link Extensions (`social-service`, `api-gateway`, `realtime-gateway`)
+- **User Lookup, Participant Metadata & Mute/Push Endpoints:**
+  - `social-service`: Added `GET /internal/users/lookup?phoneOrEmail=...`, enriched `/internal/conversations` participant rows with `user` (`id`, `displayName`, `phoneOrEmail`, `avatarR2Key`), and added `PATCH /internal/conversations/:id/mute`.
+  - `api-gateway`: Exposed `GET /v1/users/lookup`, `PATCH /v1/conversations/:id/mute`, and `POST /v1/notifications/push-subscription` (storing Web Push keys in Redis under `push:sub:{userId}`).
+  - `realtime-gateway`: Registered all Socket.io event listeners synchronously on `connection` before async Redis/Postgres presence & room joins so immediate `flushOutbox()` emits upon `connect` are never dropped.
+
+#### Local-First Storage & Client SDK (`apps/web-client/src/lib/`)
+- **Dexie.js IndexedDB Layer** (`src/lib/db/schema.ts`, `src/lib/db/repositories.ts`):
+  - `KatsappLocalDb` with tables `conversations`, `messages` (`[convId+id]` UUIDv7 compound index), `outbox` (`clientMessageId`), `contacts`, and `syncState` (`deltaCursor`).
+  - Transactional repositories for optimistic `PENDING` outbox queuing, `SENT` ack cleanup, non-downgrading receipt progression (`PENDING -> SENT -> DELIVERED -> READ`), and `GET /v1/sync/delta` merging.
+- **API, Direct R2 Media & Web Push Clients** (`src/lib/api/client.ts`, `src/lib/media/upload.ts`, `src/lib/notifications/push.ts`, `public/sw.js`):
+  - `KatsappApiClient` with memory-stored JWT, `credentials: "include"` cookie transport, and single-flight 401 refresh retry.
+  - `validateMediaFile`, `compressImageToWebp` (browser Canvas WebP resize/compression), and `uploadMediaDirectToR2` (`POST /v1/media/presign` -> direct `PUT` to R2).
+  - Service Worker (`public/sw.js`) and `registerServiceWorkerAndPush`.
+- **Zustand + Socket.io State Layer** (`src/lib/realtime/socket.ts`, `src/stores/auth-store.ts`, `src/stores/chat-store.ts`):
+  - Reconnect-triggered outbox flush + server delta sync, live typing indicators, mute/block actions, and optimistic message rendering.
+
+#### Sleek Light-Theme Greenish UI (`apps/web-client/src/components/` & `src/app/globals.css`)
+- **Palette:** Soft sage-tinted alabaster background (`#f4f8f5`), crisp white cards (`#ffffff`) with sage hairline borders (`#dce8e0`), emerald primary actions (`#10b981` / `#059669`), soft mint active rows (`emerald-50/90`), and light mint outgoing bubbles (`#d9fbe8` with `#064e3b` text).
+- **Components:** `OtpLoginView.tsx`, `ChatSidebar.tsx`, `MessageThread.tsx`, `NewChatModal.tsx`, and `KatsappShell.tsx`.
+
+---
+
+### 2. How to Check & Verify Phase 3
+
+1. **Run unit tests, Next.js build, lint, and typecheck (no Docker required):**
+   ```bash
+   pnpm build && pnpm lint && pnpm typecheck && pnpm test:unit
+   ```
+   Observed unit test coverage (**37 unit tests across 13 test files**):
+   - `@katsapp/web-client`: 10 tests (`dexie.spec.ts` 3, `stores.spec.ts` 1, `ui.spec.tsx` 3, `media.spec.ts` 2, `contracts.spec.ts` 1)
+   - All Phase 1 & Phase 2 packages/services: 27 tests
+
+2. **Start Docker test databases and run the full verification suite:**
+   ```bash
+   pnpm db:test:up
+   pnpm test:all
+   ```
+   Observed integration & E2E coverage:
+   - **Integration tests (13 tests across 8 workspaces):** Includes `@katsapp/web-client` (`client-links.int.spec.ts` testing 401 single-flight refresh retry, delta sync into Dexie, and direct R2 `PUT` upload) plus all backend service integration suites.
+   - **E2E / Link tests (3 tests across 2 files):**
+     - `tests/e2e/src/phase2.e2e.spec.ts` (2 tests)
+     - `tests/e2e/src/phase3.e2e.spec.ts` (1 test: `KatsappApiClient` OTP auth -> user lookup -> direct chat -> direct R2 `PUT` upload -> offline Dexie outbox queue -> WebSocket reconnect flush -> `messaging-service` persistence -> peer `syncFromServer()` into Dexie)
+
+3. **Run the UI locally (optional manual inspection):**
+   ```bash
+   pnpm --filter @katsapp/web-client dev
+   ```
+   Open `http://localhost:3000` (with `api-gateway` on `:4000`, `realtime-gateway` on `:4001`, `social-service` on `:4002`, and `messaging-service` running).
+
+4. **Shut down test containers:**
+   ```bash
+   pnpm db:test:down
+   ```

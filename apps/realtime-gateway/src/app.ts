@@ -112,23 +112,8 @@ export async function createRealtimeGateway(
     }
   });
 
-  io.on("connection", async (socket) => {
+  io.on("connection", (socket) => {
     const user = socket.data.user as SocketUserClaims;
-
-    await Promise.all([
-      addUserSocket(deps.redis, user.userId, socket.id),
-      refreshPresence(deps.redis, user.userId)
-    ]);
-
-    await socket.join(`user:${user.userId}`);
-    try {
-      const convIds = await deps.accessResolver.getUserConversationIds(user.userId);
-      for (const convId of convIds) {
-        await socket.join(`conv:${convId}`);
-      }
-    } catch {
-      // Non-fatal; client may also join rooms via conversation:join
-    }
 
     socket.on("conversation:join", async (rawPayload, ack?: (res: unknown) => void) => {
       const payload = unwrapWsPayload(rawPayload) as { conversationId?: string };
@@ -270,6 +255,22 @@ export async function createRealtimeGateway(
     socket.on("disconnect", async () => {
       await removeUserSocket(deps.redis, user.userId, socket.id);
     });
+
+    void (async () => {
+      try {
+        await Promise.all([
+          addUserSocket(deps.redis, user.userId, socket.id),
+          refreshPresence(deps.redis, user.userId),
+          socket.join(`user:${user.userId}`)
+        ]);
+        const convIds = await deps.accessResolver.getUserConversationIds(user.userId);
+        for (const convId of convIds) {
+          await socket.join(`conv:${convId}`);
+        }
+      } catch {
+        // Non-fatal; client may also join rooms via conversation:join
+      }
+    })();
   });
 
   return {

@@ -1,0 +1,162 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { ChatSidebar } from "../components/ChatSidebar.js";
+import { MessageThread } from "../components/MessageThread.js";
+import { OtpLoginView } from "../components/OtpLoginView.js";
+import type { LocalConversation, LocalMessage } from "../lib/db/schema.js";
+
+describe("@katsapp/web-client light-green UI components", () => {
+  it("renders OtpLoginView steps and submits contact + 6-digit OTP", async () => {
+    const onRequestOtp = vi.fn().mockResolvedValue(undefined);
+    const onVerifyOtp = vi.fn().mockResolvedValue(undefined);
+
+    const { rerender } = render(
+      <OtpLoginView
+        otpSentTo={null}
+        isLoading={false}
+        error={null}
+        onRequestOtp={onRequestOtp}
+        onVerifyOtp={onVerifyOtp}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText("Email or Phone Number"), {
+      target: { value: "karan@katsapp.dev" }
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Continue with OTP/i }));
+    await waitFor(() => expect(onRequestOtp).toHaveBeenCalledWith("karan@katsapp.dev"));
+
+    rerender(
+      <OtpLoginView
+        otpSentTo="karan@katsapp.dev"
+        isLoading={false}
+        error={null}
+        onRequestOtp={onRequestOtp}
+        onVerifyOtp={onVerifyOtp}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText("6-Digit OTP"), { target: { value: "654321" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify & Sign In/i }));
+    await waitFor(() =>
+      expect(onVerifyOtp).toHaveBeenCalledWith("karan@katsapp.dev", "654321", undefined)
+    );
+  });
+
+  it("renders ChatSidebar sorted by lastMessageAt with unread badge and search filter", () => {
+    const convs: LocalConversation[] = [
+      {
+        id: "c1",
+        type: "GROUP",
+        title: "Older Group",
+        avatarR2Key: null,
+        lastMessagePreview: "Old msg",
+        lastMessageId: null,
+        lastMessageAt: 1000,
+        unreadCount: 0,
+        isMuted: true,
+        participants: []
+      },
+      {
+        id: "c2",
+        type: "GROUP",
+        title: "Emerald Design",
+        avatarR2Key: null,
+        lastMessagePreview: "Looks sleek!",
+        lastMessageId: null,
+        lastMessageAt: 5000,
+        unreadCount: 3,
+        isMuted: false,
+        participants: []
+      }
+    ];
+
+    const onSelect = vi.fn();
+    render(
+      <ChatSidebar
+        currentUserId="u1"
+        currentUserName="Karan"
+        conversations={convs}
+        activeConversationId="c2"
+        isConnected={true}
+        onSelectConversation={onSelect}
+        onOpenNewChat={vi.fn()}
+        onLogout={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("Live Sync")).toBeInTheDocument();
+    expect(screen.getByText("3")).toBeInTheDocument();
+
+    const buttons = screen
+      .getAllByRole("button")
+      .filter((b) => b.textContent?.includes("Emerald Design") || b.textContent?.includes("Older Group"));
+    expect(buttons[0]?.textContent).toContain("Emerald Design");
+
+    fireEvent.change(screen.getByPlaceholderText("Search chats..."), {
+      target: { value: "Emerald" }
+    });
+    expect(screen.queryByText("Older Group")).not.toBeInTheDocument();
+  });
+
+  it("renders MessageThread status ticks, typing indicator, and sends messages", async () => {
+    const conv: LocalConversation = {
+      id: "c1",
+      type: "DIRECT",
+      title: null,
+      avatarR2Key: null,
+      lastMessagePreview: "Hi",
+      lastMessageId: null,
+      lastMessageAt: 2000,
+      unreadCount: 0,
+      isMuted: false,
+      participants: [
+        { userId: "u1", role: "MEMBER", displayName: "Karan", phoneOrEmail: "k@k.dev" },
+        { userId: "u2", role: "MEMBER", displayName: "Alice", phoneOrEmail: "a@k.dev" }
+      ]
+    };
+
+    const msgs: LocalMessage[] = [
+      {
+        id: "0193c8a1-7b20-7000-8000-000000000001",
+        convId: "c1",
+        senderId: "u1",
+        type: "TEXT",
+        body: "Hello Alice!",
+        replyTo: null,
+        media: null,
+        reactions: [],
+        status: "READ",
+        aiMeta: { status: "PENDING", intent: null, actions: [] },
+        createdAt: 2000
+      }
+    ];
+
+    const onSendMessage = vi.fn().mockResolvedValue(undefined);
+    render(
+      <MessageThread
+        currentUserId="u1"
+        conversation={conv}
+        messages={msgs}
+        typingUserIds={["u2"]}
+        isPeerBlocked={false}
+        replyDraft={null}
+        onSetReplyDraft={vi.fn()}
+        onSendMessage={onSendMessage}
+        onUploadFile={vi.fn()}
+        onTypingChange={vi.fn()}
+        onToggleMute={vi.fn()}
+        onToggleBlock={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("typing...")).toBeInTheDocument();
+    expect(screen.getByLabelText("Read")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText("Type a message..."), {
+      target: { value: "Green UI ready" }
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(onSendMessage).toHaveBeenCalledWith("Green UI ready", null));
+  });
+});

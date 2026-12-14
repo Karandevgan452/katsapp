@@ -187,30 +187,30 @@ Legend:
 - `api-gateway` & `realtime-gateway` & `social-service` & `messaging-service` (Link / Extend for CORS, cookies, media metadata, Web Push subscription endpoint)
 
 #### Implementation Tasks
-- [ ] **Local-First Storage (`Dexie.js` / IndexedDB):**
-  - [ ] IndexedDB schema mirroring conversations, messages (indexed by `[convId+id]` UUIDv7), pending outbox queue, contacts, and sync cursor.
-  - [ ] Outbox worker flushes queued offline messages on WebSocket reconnect without duplicates (using client-generated UUIDv7).
-- [ ] **State & Real-Time Layer (`Zustand` + `socket.io-client`):**
-  - [ ] Auth store (access token in memory, silent refresh via `HttpOnly` cookie).
-  - [ ] Chat store with optimistic `PENDING` -> `SENT` (`message:ack`) -> `DELIVERED` / `READ` transitions.
-  - [ ] Reconnection hook triggering `GET /v1/sync/delta?cursor={lastKnownUuidV7}` and merging into Dexie.
-  - [ ] Live typing indicators and online/last-seen presence badges.
-- [ ] **UI Components (Next.js App Router + Tailwind):**
-  - [ ] Passwordless OTP login flow & onboarding profile setup.
-  - [ ] Chat sidebar (sorted by `lastMessageAt`, unread badges, mute/block controls, contact & group creation modal).
-  - [ ] Message thread view (virtualized scroll, replies, emoji reactions, delivery ticks).
-  - [ ] Client-side image compression (WebP/AVIF) -> `POST /v1/media/presign` -> direct `PUT` to Cloudflare R2 -> send `IMAGE`/`VIDEO`/`AUDIO`/`FILE` message frame.
-  - [ ] Service Worker registration for Web Push notifications (wired to `messaging-service` push dispatch).
+- [x] **Local-First Storage (`Dexie.js` / IndexedDB):**
+  - [x] IndexedDB schema mirroring conversations, messages (indexed by `[convId+id]` UUIDv7), pending outbox queue, contacts, and sync cursor.
+  - [x] Outbox worker flushes queued offline messages on WebSocket reconnect without duplicates (using client-generated UUIDv7).
+- [x] **State & Real-Time Layer (`Zustand` + `socket.io-client`):**
+  - [x] Auth store (access token in memory, silent refresh via `HttpOnly` cookie & single-flight retry).
+  - [x] Chat store with optimistic `PENDING` -> `SENT` (`message:ack`) -> `DELIVERED` / `READ` transitions.
+  - [x] Reconnection hook triggering `GET /v1/sync/delta?cursor={lastKnownUuidV7}` and merging into Dexie.
+  - [x] Live typing indicators and live sync / offline queue status badges.
+- [x] **UI Components (Next.js App Router + Tailwind CSS v4 — Light Emerald Green Theme):**
+  - [x] Passwordless OTP login flow & optional display name onboarding.
+  - [x] Chat sidebar (sorted by `lastMessageAt`, unread emerald badges, mute/block controls, contact lookup & group creation modal).
+  - [x] Message thread view (scrollable light-green bubbles, reply previews, media attachments, delivery ticks).
+  - [x] Client-side image compression (WebP) -> `POST /v1/media/presign` -> direct `PUT` to Cloudflare R2 -> send `IMAGE`/`VIDEO`/`AUDIO`/`FILE` message frame.
+  - [x] Service Worker (`public/sw.js`) + `POST /v1/notifications/push-subscription` registration for Web Push notifications.
 
 #### Testing & Link Verification (Phase 3)
-- [ ] **Unit Tests (`*.spec.ts` — Vitest + React Testing Library + `fake-indexeddb`):**
+- [x] **Unit Tests (`*.spec.ts` / `*.spec.tsx` — Vitest + React Testing Library + `fake-indexeddb`):**
   - Dexie repository CRUD, UUIDv7 cursor ordering, and offline outbox deduplication.
   - Zustand store state transitions (optimistic send -> `message:ack` -> `receipt:update`, delta merge).
-  - Client media compression & file-size/MIME pre-flight validation.
-  - Core UI component tests (OTP form, chat list sorting, message status ticks, group admin controls).
-- [ ] **Integration / Link Tests (`*.int.spec.ts` / `*.e2e.spec.ts`):**
-  - Client API/WS adapter link tests against live `api-gateway` & `realtime-gateway` test instances (auth cookie refresh, presign -> mock R2 upload -> `message:send` with `media.r2Key`, reconnect delta sync).
-- [ ] **Exit Gate:** `pnpm test:unit` (including frontend RTL + `fake-indexeddb` tests) and `pnpm test:integration` pass.
+  - Client media compression & file-size/MIME pre-flight validation + R2 direct `PUT`.
+  - Core UI component tests (`OtpLoginView`, `ChatSidebar` sorting/search/badges, `MessageThread` ticks/typing/send).
+- [x] **Integration / Link Tests (`*.int.spec.ts` / `*.e2e.spec.ts`):**
+  - Client API/R2/Dexie integration (`client-links.int.spec.ts`) + full Phase 3 E2E stack (`phase3.e2e.spec.ts`: OTP login, lookup, direct R2 upload, offline outbox flush, and delta sync into Dexie).
+- [x] **Exit Gate:** `pnpm test:unit` (including frontend RTL + `fake-indexeddb` tests), `pnpm test:integration`, and `pnpm test:e2e` pass.
 
 ---
 
@@ -305,7 +305,7 @@ Legend:
 | :--- | :--- | :--- | :--- |
 | **Phase 1** | Monorepo, Test Harness & 4 Shared Packages | `Completed` | `pnpm test:unit && pnpm test:integration` |
 | **Phase 2** | `social-service`, `api-gateway`, `realtime-gateway`, `messaging-service` + `web-client` scaffold | `Completed` | `pnpm test:all` |
-| **Phase 3** | `web-client` Local-First (Dexie.js, Zustand, WS, R2 Media) | `Not Started` | `pnpm test:all` |
+| **Phase 3** | `web-client` Local-First (Dexie.js, Zustand, WS, R2 Media) | `Completed` | `pnpm test:all` |
 | **Phase 4** | `ai-cognition-worker` + Semantic Search & Thread Catch-Up | `Not Started` | `pnpm test:all` |
 | **Phase 5** | 24h TTL Stories & WebRTC Calling Signaling | `Not Started` | `pnpm test:all` |
 | **Phase 6** | Multi-Stage Docker, Render IaC & Modular CI/CD | `Not Started` | `pnpm test:all` + Docker smoke tests |

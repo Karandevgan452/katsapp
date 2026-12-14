@@ -289,7 +289,30 @@ export function buildSocialServiceApp(deps: SocialServiceDeps): FastifyInstance 
     return reply.code(200).send({ loggedOut: true });
   });
 
-  // 5. User Profiles
+  // 5. User Profiles & Lookup
+  app.get("/internal/users/lookup", async (request, reply) => {
+    const { phoneOrEmail } = request.query as { phoneOrEmail?: string };
+    if (!phoneOrEmail || phoneOrEmail.trim().length < 3) {
+      return reply.code(400).send({ error: "INVALID_QUERY" });
+    }
+    const user = await deps.prisma.user.findUnique({
+      where: { phoneOrEmail: phoneOrEmail.trim() },
+      select: {
+        id: true,
+        phoneOrEmail: true,
+        displayName: true,
+        avatarR2Key: true,
+        bio: true,
+        preferredLocale: true,
+        aiFeaturesEnabled: true
+      }
+    });
+    if (!user) {
+      return reply.code(404).send({ error: "USER_NOT_FOUND" });
+    }
+    return { user };
+  });
+
   app.get("/internal/users/:id", async (request, reply) => {
     const { id } = request.params as { id: string };
     if (!UuidSchema.safeParse(id).success) {
@@ -477,7 +500,20 @@ export function buildSocialServiceApp(deps: SocialServiceDeps): FastifyInstance 
     }
     const conversations = await deps.prisma.conversation.findMany({
       where: { participants: { some: { userId } } },
-      include: { participants: true },
+      include: {
+        participants: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                displayName: true,
+                phoneOrEmail: true,
+                avatarR2Key: true
+              }
+            }
+          }
+        }
+      },
       orderBy: { lastMessageAt: "desc" }
     });
     return { conversations };
@@ -586,7 +622,25 @@ export function buildSocialServiceApp(deps: SocialServiceDeps): FastifyInstance 
     return { isMember, isBlocked, memberIds };
   });
 
-  // 12. Unread Pointer Update
+  // 12. Unread Pointer & Mute Updates
+  app.patch("/internal/conversations/:id/mute", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = request.body as { userId?: string; isMuted?: boolean } | undefined;
+    if (
+      !UuidSchema.safeParse(id).success ||
+      !body?.userId ||
+      !UuidSchema.safeParse(body.userId).success ||
+      typeof body.isMuted !== "boolean"
+    ) {
+      return reply.code(400).send({ error: "INVALID_INPUT" });
+    }
+    const participant = await deps.prisma.conversationParticipant.update({
+      where: { conversationId_userId: { conversationId: id, userId: body.userId } },
+      data: { isMuted: body.isMuted }
+    });
+    return { participant };
+  });
+
   app.post("/internal/conversations/:id/read", async (request, reply) => {
     const { id } = request.params as { id: string };
     const parsed = MarkReadBodySchema.safeParse(request.body);

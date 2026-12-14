@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["dom", "dom.iterable", "ES2022"],
+    "rootDir": "src",
+    "outDir": "dist-lib"
+  },
+  "include": [
+    "src/lib.ts",
+    "src/lib/**/*.ts",
+    "src/stores/**/*.ts"
+  ],
+  "exclude": ["src/**/*.spec.ts", "dist-lib", ".next", "node_modules"]
+}
