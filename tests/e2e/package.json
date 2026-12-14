@@ -1,0 +1,35 @@
+{
+  "name": "@katsapp/e2e-tests",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:unit": "echo \"No unit tests in @katsapp/e2e-tests\"",
+    "test:integration": "echo \"No single-service integration tests in @katsapp/e2e-tests\"",
+    "test:e2e": "vitest run",
+    "clean": "rm -rf *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@katsapp/api-gateway": "workspace:*",
+    "@katsapp/db-mongo": "workspace:*",
+    "@katsapp/db-postgres": "workspace:*",
+    "@katsapp/event-bus": "workspace:*",
+    "@katsapp/messaging-service": "workspace:*",
+    "@katsapp/realtime-gateway": "workspace:*",
+    "@katsapp/shared-types": "workspace:*",
+    "@katsapp/social-service": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "@types/supertest": "^6.0.3",
+    "fastify": "^5.2.1",
+    "ioredis": "^5.6.0",
+    "socket.io-client": "^4.8.1",
+    "supertest": "^7.1.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}
