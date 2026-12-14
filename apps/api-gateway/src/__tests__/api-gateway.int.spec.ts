@@ -208,5 +208,16 @@ describe("@katsapp/api-gateway integration", () => {
     expect(syncRes.status).toBe(200);
     expect(syncRes.body.messages.map((m: MessageDocument) => m._id)).toEqual(missedIds);
     expect(syncRes.body.nextCursor).toBe(missedIds[2]);
+
+    // Push subscription registration stores subscription in Redis
+    const pushRes = await api
+      .post("/v1/notifications/push-subscription")
+      .set("Authorization", `Bearer ${token}`)
+      .send({
+        endpoint: "https://push.example.com/sub/1",
+        keys: { p256dh: "key-p256", auth: "key-auth" }
+      });
+    expect(pushRes.status).toBe(200);
+    expect(await redis.get(`push:sub:${alice.id}`)).toContain("https://push.example.com/sub/1");
   });
 });

@@ -173,5 +173,20 @@ describe("@katsapp/social-service integration", () => {
       .post("/internal/conversations/direct")
       .send({ userId: alice.id, targetUserId: charlie.id });
     expect(blockedDm.status).toBe(403);
+
+    // User lookup by phoneOrEmail + conversation list participant user metadata + mute toggle
+    const lookupRes = await api.get("/internal/users/lookup?phoneOrEmail=bob%40katsapp.dev");
+    expect(lookupRes.status).toBe(200);
+    expect(lookupRes.body.user.id).toBe(bob.id);
+
+    const listRes = await api.get(`/internal/conversations?userId=${alice.id}`);
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.conversations[0]?.participants[0]?.user?.displayName).toBeDefined();
+
+    const muteRes = await api
+      .patch(`/internal/conversations/${groupId}/mute`)
+      .send({ userId: alice.id, isMuted: true });
+    expect(muteRes.status).toBe(200);
+    expect(muteRes.body.participant.isMuted).toBe(true);
   });
 });

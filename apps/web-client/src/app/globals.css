@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+:root {
+  --katsapp-bg: #f4f8f5;
+  --katsapp-surface: #ffffff;
+  --katsapp-surface-muted: #ecf4ee;
+  --katsapp-border: #dbe7df;
+  --katsapp-accent: #10b981;
+  --katsapp-accent-strong: #059669;
+  --katsapp-bubble-out: #d9fbe8;
+  --katsapp-bubble-out-text: #064e3b;
+  --katsapp-text: #0f291e;
+  --katsapp-text-muted: #527163;
+}
+
+body {
+  background-color: var(--katsapp-bg);
+  color: var(--katsapp-text);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Subtle emerald scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #c5dbcd;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #9ec5ad;
+}

@@ -3,27 +3,43 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist-lib/lib.d.ts",
+      "default": "./dist-lib/lib.js"
+    }
+  },
   "scripts": {
     "dev": "next dev -p 3000",
-    "build": "next build",
+    "build": "tsc -p tsconfig.lib.json && next build",
     "start": "next start -p 3000",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run --project unit",
-    "test:integration": "echo \"Integration tests for web-client begin in Phase 3\"",
-    "test:e2e": "echo \"E2E tests for web-client begin in Phase 3\"",
-    "clean": "rm -rf .next dist *.tsbuildinfo"
+    "test:integration": "vitest run --project integration",
+    "test:e2e": "echo \"Run root pnpm test:e2e for cross-service E2E\"",
+    "clean": "rm -rf .next dist dist-lib *.tsbuildinfo"
   },
   "dependencies": {
     "@katsapp/shared-types": "workspace:*",
+    "dexie": "^4.0.11",
+    "lucide-react": "^0.511.0",
     "next": "^15.3.1",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "socket.io-client": "^4.8.1",
+    "zustand": "^5.0.4"
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.4",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.3.0",
     "@types/node": "^22.14.0",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
+    "fake-indexeddb": "^6.0.0",
+    "jsdom": "^26.1.0",
+    "tailwindcss": "^4.1.4",
     "typescript": "^5.8.2",
     "vitest": "^3.1.1"
   }
