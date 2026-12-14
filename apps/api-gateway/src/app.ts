@@ -1,0 +1,342 @@
+import cookie from "@fastify/cookie";
+import cors from "@fastify/cors";
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import type { Redis } from "ioredis";
+import type { Collection, Db } from "mongodb";
+import type { MessageDocument } from "@katsapp/db-mongo";
+import type { PrismaClient } from "@katsapp/db-postgres";
+import {
+  CreateDirectChatSchema,
+  CreateGroupChatSchema,
+  OtpRequestSchema,
+  OtpVerifySchema,
+  PresignMediaRequestSchema,
+  SyncDeltaQuerySchema,
+  UpdateGroupMemberSchema,
+  UuidSchema
+} from "@katsapp/shared-types";
+import { type AccessTokenClaims, extractBearerToken, signAccessToken, verifyAccessToken } from "./jwt.js";
+import { buildR2ObjectKey, PRESIGN_EXPIRY_SECONDS, type R2Presigner } from "./media.js";
+import type { SocialServiceClient } from "./social-client.js";
+
+export const REFRESH_COOKIE_NAME = "katsapp_refresh";
+
+export interface ApiGatewayDeps {
+  prisma: PrismaClient;
+  mongoDb: Db;
+  messagesCol: Collection<MessageDocument>;
+  redis: Redis;
+  socialClient: SocialServiceClient;
+  r2Presigner: R2Presigner;
+  jwtSecret: string;
+  corsOrigin?: string | boolean;
+  isProduction?: boolean;
+}
+
+declare module "fastify" {
+  interface FastifyRequest {
+    authUser?: AccessTokenClaims;
+  }
+}
+
+export function buildApiGatewayApp(deps: ApiGatewayDeps): FastifyInstance {
+  const app = Fastify({ logger: false });
+  const isProd = deps.isProduction ?? process.env.NODE_ENV === "production";
+
+  app.register(cookie);
+  app.register(cors, {
+    origin: deps.corsOrigin ?? true,
+    credentials: true
+  });
+
+  const requireAuth = async (request: FastifyRequest, reply: FastifyReply) => {
+    const token = extractBearerToken(request.headers.authorization);
+    if (!token) {
+      return reply.code(401).send({ error: "UNAUTHORIZED" });
+    }
+    try {
+      request.authUser = await verifyAccessToken(token, deps.jwtSecret);
+    } catch {
+      return reply.code(401).send({ error: "UNAUTHORIZED" });
+    }
+  };
+
+  const setRefreshCookie = (reply: FastifyReply, refreshToken: string) => {
+    reply.setCookie(REFRESH_COOKIE_NAME, refreshToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: isProd,
+      path: "/v1/auth",
+      maxAge: 30 * 24 * 60 * 60
+    });
+  };
+
+  app.get("/healthz", async (_request, reply) => {
+    try {
+      await deps.prisma.$queryRaw`SELECT 1`;
+      await deps.mongoDb.command({ ping: 1 });
+      await deps.redis.ping();
+      return { status: "ok", service: "api-gateway" };
+    } catch (error) {
+      return reply.code(503).send({
+        status: "degraded",
+        error: error instanceof Error ? error.message : "Dependency check failed"
+      });
+    }
+  });
+
+  // 1. Auth Endpoints
+  app.post("/v1/auth/otp/request", async (request, reply) => {
+    const parsed = OtpRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "INVALID_INPUT", details: parsed.error.flatten() });
+    }
+    const res = await deps.socialClient.forward("POST", "/internal/auth/otp/request", parsed.data);
+    return reply.code(res.status).send(res.body);
+  });
+
+  app.post("/v1/auth/otp/verify", async (request, reply) => {
+    const parsed = OtpVerifySchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "INVALID_INPUT", details: parsed.error.flatten() });
+    }
+    const res = await deps.socialClient.forward("POST", "/internal/auth/otp/verify", parsed.data);
+    if (res.status !== 200) {
+      return reply.code(res.status).send(res.body);
+    }
+
+    const data = res.body as {
+      user: { id: string; phoneOrEmail: string } & Record<string, unknown>;
+      refreshToken: string;
+    };
+    const accessToken = await signAccessToken(
+      { userId: data.user.id, phoneOrEmail: data.user.phoneOrEmail },
+      deps.jwtSecret
+    );
+    setRefreshCookie(reply, data.refreshToken);
+    return reply.code(200).send({ accessToken, user: data.user });
+  });
+
+  app.post("/v1/auth/refresh", async (request, reply) => {
+    const refreshToken = request.cookies[REFRESH_COOKIE_NAME];
+    if (!refreshToken) {
+      return reply.code(401).send({ error: "MISSING_REFRESH_COOKIE" });
+    }
+    const res = await deps.socialClient.forward("POST", "/internal/auth/refresh", {
+      refreshToken
+    });
+    if (res.status !== 200) {
+      reply.clearCookie(REFRESH_COOKIE_NAME, { path: "/v1/auth" });
+      return reply.code(res.status).send(res.body);
+    }
+
+    const data = res.body as {
+      user: { id: string; phoneOrEmail: string } & Record<string, unknown>;
+      refreshToken: string;
+    };
+    const accessToken = await signAccessToken(
+      { userId: data.user.id, phoneOrEmail: data.user.phoneOrEmail },
+      deps.jwtSecret
+    );
+    setRefreshCookie(reply, data.refreshToken);
+    return reply.code(200).send({ accessToken, user: data.user });
+  });
+
+  app.post("/v1/auth/logout", async (request, reply) => {
+    const refreshToken = request.cookies[REFRESH_COOKIE_NAME];
+    if (refreshToken) {
+      await deps.socialClient.forward("POST", "/internal/auth/logout", { refreshToken });
+    }
+    reply.clearCookie(REFRESH_COOKIE_NAME, { path: "/v1/auth" });
+    return reply.code(200).send({ loggedOut: true });
+  });
+
+  // 2. Profile, Contacts & Conversations (Authenticated via JWT -> social-service)
+  app.get("/v1/users/me", { preHandler: requireAuth }, async (request, reply) => {
+    const res = await deps.socialClient.forward(
+      "GET",
+      `/internal/users/${request.authUser!.userId}`
+    );
+    return reply.code(res.status).send(res.body);
+  });
+
+  app.patch("/v1/users/me", { preHandler: requireAuth }, async (request, reply) => {
+    const res = await deps.socialClient.forward(
+      "PATCH",
+      `/internal/users/${request.authUser!.userId}`,
+      request.body
+    );
+    return reply.code(res.status).send(res.body);
+  });
+
+  app.get("/v1/contacts", { preHandler: requireAuth }, async (request, reply) => {
+    const res = await deps.socialClient.forward(
+      "GET",
+      `/internal/contacts?ownerId=${encodeURIComponent(request.authUser!.userId)}`
+    );
+    return reply.code(res.status).send(res.body);
+  });
+
+  app.put("/v1/contacts", { preHandler: requireAuth }, async (request, reply) => {
+    const body = typeof request.body === "object" && request.body !== null ? request.body : {};
+    const res = await deps.socialClient.forward("PUT", "/internal/contacts", {
+      ...body,
+      ownerId: request.authUser!.userId
+    });
+    return reply.code(res.status).send(res.body);
+  });
+
+  app.post(
+    "/v1/contacts/:contactUserId/block",
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const { contactUserId } = request.params as { contactUserId: string };
+      const res = await deps.socialClient.forward(
+        "POST",
+        `/internal/contacts/${encodeURIComponent(contactUserId)}/block`,
+        { ownerId: request.authUser!.userId }
+      );
+      return reply.code(res.status).send(res.body);
+    }
+  );
+
+  app.delete(
+    "/v1/contacts/:contactUserId/block",
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const { contactUserId } = request.params as { contactUserId: string };
+      const res = await deps.socialClient.forward(
+        "DELETE",
+        `/internal/contacts/${encodeURIComponent(contactUserId)}/block`,
+        { ownerId: request.authUser!.userId }
+      );
+      return reply.code(res.status).send(res.body);
+    }
+  );
+
+  app.get("/v1/conversations", { preHandler: requireAuth }, async (request, reply) => {
+    const res = await deps.socialClient.forward(
+      "GET",
+      `/internal/conversations?userId=${encodeURIComponent(request.authUser!.userId)}`
+    );
+    return reply.code(res.status).send(res.body);
+  });
+
+  app.post("/v1/conversations/direct", { preHandler: requireAuth }, async (request, reply) => {
+    const parsed = CreateDirectChatSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "INVALID_INPUT", details: parsed.error.flatten() });
+    }
+    const res = await deps.socialClient.forward("POST", "/internal/conversations/direct", {
+      userId: request.authUser!.userId,
+      targetUserId: parsed.data.targetUserId
+    });
+    return reply.code(res.status).send(res.body);
+  });
+
+  app.post("/v1/conversations/group", { preHandler: requireAuth }, async (request, reply) => {
+    const parsed = CreateGroupChatSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "INVALID_INPUT", details: parsed.error.flatten() });
+    }
+    const res = await deps.socialClient.forward("POST", "/internal/conversations/group", {
+      ...parsed.data,
+      creatorId: request.authUser!.userId
+    });
+    return reply.code(res.status).send(res.body);
+  });
+
+  app.post("/v1/conversations/:id/members", { preHandler: requireAuth }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = UpdateGroupMemberSchema.safeParse(request.body);
+    if (!parsed.success || !UuidSchema.safeParse(id).success) {
+      return reply.code(400).send({ error: "INVALID_INPUT" });
+    }
+    const res = await deps.socialClient.forward(
+      "POST",
+      `/internal/conversations/${id}/members`,
+      {
+        ...parsed.data,
+        actorUserId: request.authUser!.userId
+      }
+    );
+    return reply.code(res.status).send(res.body);
+  });
+
+  app.delete(
+    "/v1/conversations/:id/members/:targetUserId",
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const { id, targetUserId } = request.params as { id: string; targetUserId: string };
+      if (!UuidSchema.safeParse(id).success || !UuidSchema.safeParse(targetUserId).success) {
+        return reply.code(400).send({ error: "INVALID_INPUT" });
+      }
+      const res = await deps.socialClient.forward(
+        "DELETE",
+        `/internal/conversations/${id}/members/${targetUserId}`,
+        { actorUserId: request.authUser!.userId }
+      );
+      return reply.code(res.status).send(res.body);
+    }
+  );
+
+  // 3. Offline Delta Sync
+  app.get("/v1/sync/delta", { preHandler: requireAuth }, async (request, reply) => {
+    const parsed = SyncDeltaQuerySchema.safeParse(request.query);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "INVALID_INPUT", details: parsed.error.flatten() });
+    }
+
+    const participations = await deps.prisma.conversationParticipant.findMany({
+      where: { userId: request.authUser!.userId },
+      select: { conversationId: true }
+    });
+    const convIds = participations.map((p) => p.conversationId);
+    if (convIds.length === 0) {
+      return { messages: [], nextCursor: parsed.data.cursor ?? null };
+    }
+
+    const filter = {
+      convId: { $in: convIds },
+      ...(parsed.data.cursor ? { _id: { $gt: parsed.data.cursor } } : {})
+    };
+
+    const messages = await deps.messagesCol
+      .find(filter)
+      .sort({ _id: 1 })
+      .limit(parsed.data.limit)
+      .toArray();
+
+    const lastMsg = messages[messages.length - 1];
+    return {
+      messages,
+      nextCursor: lastMsg?._id ?? parsed.data.cursor ?? null
+    };
+  });
+
+  // 4. Cloudflare R2 Pre-Signed Media Upload URL
+  app.post("/v1/media/presign", { preHandler: requireAuth }, async (request, reply) => {
+    const parsed = PresignMediaRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "INVALID_MEDIA_REQUEST", details: parsed.error.flatten() });
+    }
+    const r2Key = buildR2ObjectKey(
+      parsed.data.purpose,
+      request.authUser!.userId,
+      parsed.data.fileName
+    );
+    const uploadUrl = await deps.r2Presigner.presignPut({
+      key: r2Key,
+      mimeType: parsed.data.mimeType,
+      fileSizeBytes: parsed.data.fileSizeBytes
+    });
+
+    return reply.code(200).send({
+      uploadUrl,
+      r2Key,
+      expiresInSeconds: PRESIGN_EXPIRY_SECONDS
+    });
+  });
+
+  return app;
+}

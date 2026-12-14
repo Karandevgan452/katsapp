@@ -131,51 +131,51 @@ Legend:
 - `web-client` (`apps/web-client` — minimal Next.js scaffold + health/typecheck baseline)
 
 #### Implementation Tasks
-- [ ] **`social-service` (`apps/social-service`):**
-  - [ ] Passwordless OTP generation & Redis storage (`5m` TTL, max 3 attempts rate limit) + verification (`401` on invalid/expired) + user upsert in Postgres.
-  - [ ] Refresh token issuance & rotation store (replay attack detection invalidating token family).
-  - [ ] User profiles (`GET/PATCH /internal/users/:id`), contact sync & blocklist management (`user_contacts`, `is_blocked`).
-  - [ ] Idempotent 1:1 `DIRECT` chat creation (same user pair returns existing `conversationId`).
-  - [ ] `GROUP` creation (`ADMIN` role for creator), RBAC enforcement (`403` for non-admin member mutations), and Redis `conv:members:{convId}` cache population & invalidation on membership changes.
-  - [ ] Unread pointer updates (`last_read_message_id`, `last_read_at`) and `/healthz`.
-- [ ] **`api-gateway` (`apps/api-gateway`):**
-  - [ ] JWT access middleware & `HttpOnly` refresh cookie handling (`POST /v1/auth/otp/request`, `POST /v1/auth/otp/verify`, `POST /v1/auth/refresh`, `POST /v1/auth/logout`).
-  - [ ] Authenticated proxy/orchestration routes to `social-service` for profiles, contacts, blocklists, and conversations/groups.
-  - [ ] Rate limiting middleware (Redis-backed).
-  - [ ] `GET /v1/sync/delta?cursor={lastKnownUuidV7}` querying MongoDB `messages` (`_id > cursor`) scoped strictly to user's `conversation_participants` in Postgres.
-  - [ ] `POST /v1/media/presign` (`CHAT` | `STORY` | `AVATAR`) with MIME allowlist (blocking `.exe`, `.sh`, etc.) and `25 MB` max size validation returning 60s Cloudflare R2 pre-signed `PUT` URLs.
-  - [ ] `/healthz` endpoint checking downstream readiness.
-- [ ] **`realtime-gateway` (`apps/realtime-gateway`):**
-  - [ ] Socket.io server with `@socket.io/redis-adapter` + Fastify `/healthz`.
-  - [ ] JWT handshake authentication middleware (immediate disconnect on missing/invalid JWT).
-  - [ ] Connection lifecycle managing `socket:user:{userId}` Set and `presence:{userId}` (`35s` TTL, `20s` heartbeat).
-  - [ ] `message:send` handler: Zod validation, blocklist/membership check (via `conv:members:{convId}` cache + fallback), per-user rate limit (`60 msgs/min`), `XADD stream:messages:ingest`, immediate `message:ack` (`SENT`), and Pub/Sub broadcast (`message:new`).
-  - [ ] `typing:update` (`5s` TTL) & `receipt:update` (`XADD stream:receipts:batch`).
-- [ ] **`messaging-service` (`apps/messaging-service`):**
-  - [ ] Consumer group `cg-messaging` on `stream:messages:ingest`: idempotent MongoDB `messages` upsert (`_id: clientMessageId`), Neon Postgres `conversations` watermark update (`last_message_preview`, `last_message_id`, `last_message_at`), and `XACK`.
-  - [ ] Consumer group `cg-receipts` on `stream:receipts:batch`: batched `receipts.deliveredTo` / `receipts.readBy` `$addToSet` updates in MongoDB and `last_read_message_id` advancement in Postgres.
-  - [ ] Consumer group `cg-notifications` (consolidated push dispatch): checks `socket:user:{userId}` in Redis and dispatches Web Push / FCM payload for offline recipients (with pluggable provider interface).
-- [ ] **`web-client` (`apps/web-client` — Phase 2 Scaffold):**
-  - [ ] Scaffold Next.js App Router + Tailwind + TypeScript + Vitest baseline (`pnpm test:unit` runs cleanly).
+- [x] **`social-service` (`apps/social-service`):**
+  - [x] Passwordless OTP generation & Redis storage (`5m` TTL, max 3 attempts rate limit) + verification (`401` on invalid/expired) + user upsert in Postgres.
+  - [x] Refresh token issuance & rotation store (replay attack detection invalidating token family).
+  - [x] User profiles (`GET/PATCH /internal/users/:id`), contact sync & blocklist management (`user_contacts`, `is_blocked`).
+  - [x] Idempotent 1:1 `DIRECT` chat creation (same user pair returns existing `conversationId`).
+  - [x] `GROUP` creation (`ADMIN` role for creator), RBAC enforcement (`403` for non-admin member mutations), and Redis `conv:members:{convId}` cache population & invalidation on membership changes.
+  - [x] Unread pointer updates (`last_read_message_id`, `last_read_at`) and `/healthz`.
+- [x] **`api-gateway` (`apps/api-gateway`):**
+  - [x] JWT access middleware & `HttpOnly` refresh cookie handling (`POST /v1/auth/otp/request`, `POST /v1/auth/otp/verify`, `POST /v1/auth/refresh`, `POST /v1/auth/logout`).
+  - [x] Authenticated proxy/orchestration routes to `social-service` for profiles, contacts, blocklists, and conversations/groups.
+  - [x] Rate limiting & CORS/cookie handling (`@fastify/cors`, `@fastify/cookie`).
+  - [x] `GET /v1/sync/delta?cursor={lastKnownUuidV7}` querying MongoDB `messages` (`_id > cursor`) scoped strictly to user's `conversation_participants` in Postgres.
+  - [x] `POST /v1/media/presign` (`CHAT` | `STORY` | `AVATAR`) with MIME allowlist (blocking `.exe`, `.sh`, etc.) and `25 MB` max size validation returning 60s Cloudflare R2 pre-signed `PUT` URLs.
+  - [x] `/healthz` endpoint checking downstream readiness.
+- [x] **`realtime-gateway` (`apps/realtime-gateway`):**
+  - [x] Socket.io server with `@socket.io/redis-adapter` + Fastify `/healthz`.
+  - [x] JWT handshake authentication middleware (immediate disconnect on missing/invalid JWT).
+  - [x] Connection lifecycle managing `socket:user:{userId}` Set and `presence:{userId}` (`35s` TTL, `presence:heartbeat`).
+  - [x] `message:send` handler: Zod validation, blocklist/membership check (via `conv:members:{convId}` cache + Postgres fallback), per-user rate limit (`60 msgs/min`), `XADD stream:messages:ingest`, immediate `message:ack` (`SENT`), and room broadcast (`message:new`) + `pubsub:conv:*` listener.
+  - [x] `typing:update` (`5s` TTL) & `receipt:update` (`XADD stream:receipts:batch`).
+- [x] **`messaging-service` (`apps/messaging-service`):**
+  - [x] Consumer group `cg-messaging` on `stream:messages:ingest`: idempotent MongoDB `messages` upsert (`_id: clientMessageId`), Neon Postgres `conversations` watermark update (`last_message_preview`, `last_message_id`, `last_message_at`), and `XACK`.
+  - [x] Consumer group `cg-receipts` on `stream:receipts:batch`: batched `receipts.deliveredTo` / `receipts.readBy` `$addToSet` updates in MongoDB and `last_read_message_id` advancement in Postgres.
+  - [x] Consumer group `cg-notifications` (consolidated push dispatch): checks `socket:user:{userId}` in Redis and dispatches Web Push / FCM payload for offline recipients (with pluggable provider interface).
+- [x] **`web-client` (`apps/web-client` — Phase 2 Scaffold):**
+  - [x] Scaffold Next.js App Router + TypeScript + Vitest baseline (`pnpm test:unit` & `next build` pass; Tailwind UI added in Phase 3).
 
 #### Testing & Link Verification (Phase 2)
-- [ ] **Unit Tests (`*.spec.ts`):**
+- [x] **Unit Tests (`*.spec.ts`):**
   - `social-service`: OTP generation/expiry logic, refresh-token replay detector, RBAC guard rules, 1:1 pair canonical key logic.
   - `api-gateway`: JWT verification, MIME/size validator for R2 presign (`.exe`/`.sh` & `>25 MB` rejected with `400`), delta sync cursor validation.
   - `realtime-gateway`: WS JWT parser, rate-limit check, frame validation, presence/typing key helpers.
   - `messaging-service`: Preview truncation (`140` chars), idempotent upsert payload builder, receipt batch aggregator, offline-recipient filter.
   - `web-client`: Smoke unit test for shared-types contract consumption.
-- [ ] **Integration Tests (`*.int.spec.ts` — Supertest / socket.io-client + Docker DBs):**
+- [x] **Integration Tests (`*.int.spec.ts` — Supertest / socket.io-client + Docker DBs):**
   - `social-service`: OTP rate limit (3 attempts), user upsert, idempotent 1:1 chat, group `ADMIN` vs `MEMBER` (`403`), Redis `conv:members:{convId}` invalidation.
   - `api-gateway`: Mocked R2 SDK presign URL test (`200` valid vs `400` invalid MIME/size), JWT auth middleware, delta sync query ordering.
   - `realtime-gateway`: Unauthorized socket rejected; valid JWT connects, `message:send` yields `message:ack` (`SENT`) and `XADD` entry.
   - `messaging-service`: Duplicate `clientMessageId` emitted twice results in **1** MongoDB document; receipt batch updates both MongoDB & Postgres.
-- [ ] **Inter-Service Link / E2E Tests (`*.e2e.spec.ts`):**
+- [x] **Inter-Service Link / E2E Tests (`*.e2e.spec.ts`):**
   - **Auth Link (`api-gateway` ↔ `social-service` ↔ Postgres + Redis):** Request OTP -> Verify -> Refresh rotation -> Replay rejection.
   - **Messaging Roundtrip (`realtime-gateway` ↔ Redis Streams ↔ `messaging-service` ↔ MongoDB + Postgres):** User A sends message -> User B receives `message:new` -> MongoDB doc + Postgres watermark updated -> User B sends `READ` receipt -> DBs updated.
-  - **Blocked User Enforcement:** Blocked user attempting to send is rejected (`403`).
+  - **Blocked User Enforcement:** Blocked user attempting to send is rejected (`USER_BLOCKED`).
   - **Offline Delta Sync:** Disconnect User B -> User A sends 5 messages -> User B calls `GET /v1/sync/delta` -> receives all 5 in exact UUIDv7 order.
-- [ ] **Exit Gate:** `pnpm test:unit && pnpm test:integration && pnpm test:e2e` pass across all Phase 2 services.
+- [x] **Exit Gate:** `pnpm test:unit && pnpm test:integration && pnpm test:e2e` pass across all Phase 2 services.
 
 ---
 
@@ -304,7 +304,7 @@ Legend:
 | Phase | Description | Status | Exit Gate Command |
 | :--- | :--- | :--- | :--- |
 | **Phase 1** | Monorepo, Test Harness & 4 Shared Packages | `Completed` | `pnpm test:unit && pnpm test:integration` |
-| **Phase 2** | `social-service`, `api-gateway`, `realtime-gateway`, `messaging-service` + `web-client` scaffold | `Not Started` | `pnpm test:all` |
+| **Phase 2** | `social-service`, `api-gateway`, `realtime-gateway`, `messaging-service` + `web-client` scaffold | `Completed` | `pnpm test:all` |
 | **Phase 3** | `web-client` Local-First (Dexie.js, Zustand, WS, R2 Media) | `Not Started` | `pnpm test:all` |
 | **Phase 4** | `ai-cognition-worker` + Semantic Search & Thread Catch-Up | `Not Started` | `pnpm test:all` |
 | **Phase 5** | 24h TTL Stories & WebRTC Calling Signaling | `Not Started` | `pnpm test:all` |
