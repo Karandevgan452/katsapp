@@ -71,6 +71,7 @@ describe("@katsapp/api-gateway integration", () => {
     presignMock.mockClear();
     await redis.flushdb();
     await mongo.messages.deleteMany({});
+    await mongo.stories.deleteMany({});
     await prisma.messageEmbedding.deleteMany();
     await prisma.conversationParticipant.deleteMany();
     await prisma.userContact.deleteMany();
@@ -346,5 +347,86 @@ describe("@katsapp/api-gateway integration", () => {
       .set("Authorization", `Bearer ${charlieToken}`)
       .send({});
     expect(forbiddenCatchup.status).toBe(403);
+  });
+
+  it("creates 24h stories, excludes blocked contacts from feed, deduplicates views, and serves ICE config", async () => {
+    const api = supertest(app.server);
+    const alice = await prisma.user.create({
+      data: { phoneOrEmail: "alice@story.dev", displayName: "Alice" }
+    });
+    const bob = await prisma.user.create({
+      data: { phoneOrEmail: "bob@story.dev", displayName: "Bob" }
+    });
+    const blockedUser = await prisma.user.create({
+      data: { phoneOrEmail: "blocked@story.dev", displayName: "Blocked" }
+    });
+
+    await prisma.userContact.createMany({
+      data: [
+        { ownerId: alice.id, contactUserId: bob.id, isBlocked: false },
+        { ownerId: alice.id, contactUserId: blockedUser.id, isBlocked: true }
+      ]
+    });
+
+    const [aliceToken, bobToken, blockedToken] = await Promise.all([
+      signAccessToken({ userId: alice.id, phoneOrEmail: alice.phoneOrEmail }, JWT_SECRET),
+      signAccessToken({ userId: bob.id, phoneOrEmail: bob.phoneOrEmail }, JWT_SECRET),
+      signAccessToken(
+        { userId: blockedUser.id, phoneOrEmail: blockedUser.phoneOrEmail },
+        JWT_SECRET
+      )
+    ]);
+
+    const bobStoryRes = await api
+      .post("/v1/stories")
+      .set("Authorization", `Bearer ${bobToken}`)
+      .send({ mediaType: "TEXT", caption: "Bob status update", bgColor: "#059669" });
+    expect(bobStoryRes.status).toBe(201);
+    const bobStoryId = bobStoryRes.body.story._id as string;
+
+    const blockedStoryRes = await api
+      .post("/v1/stories")
+      .set("Authorization", `Bearer ${blockedToken}`)
+      .send({ mediaType: "TEXT", caption: "Should be hidden" });
+    expect(blockedStoryRes.status).toBe(201);
+
+    const feedRes = await api
+      .get("/v1/stories/feed")
+      .set("Authorization", `Bearer ${aliceToken}`);
+    expect(feedRes.status).toBe(200);
+    expect(feedRes.body.stories).toHaveLength(1);
+    expect(feedRes.body.stories[0]._id).toBe(bobStoryId);
+    expect(feedRes.body.stories[0].author.displayName).toBe("Bob");
+
+    const view1 = await api
+      .post(`/v1/stories/${bobStoryId}/view`)
+      .set("Authorization", `Bearer ${aliceToken}`)
+      .send({});
+    expect(view1.status).toBe(200);
+    expect(view1.body.newlyRecorded).toBe(true);
+
+    const view2 = await api
+      .post(`/v1/stories/${bobStoryId}/view`)
+      .set("Authorization", `Bearer ${aliceToken}`)
+      .send({});
+    expect(view2.status).toBe(200);
+    expect(view2.body.newlyRecorded).toBe(false);
+
+    // Blocked user cannot view Alice's story
+    const aliceStoryRes = await api
+      .post("/v1/stories")
+      .set("Authorization", `Bearer ${aliceToken}`)
+      .send({ mediaType: "TEXT", caption: "Alice private status" });
+    const blockedView = await api
+      .post(`/v1/stories/${aliceStoryRes.body.story._id}/view`)
+      .set("Authorization", `Bearer ${blockedToken}`)
+      .send({});
+    expect(blockedView.status).toBe(403);
+
+    const iceRes = await api
+      .get("/v1/calls/ice-servers")
+      .set("Authorization", `Bearer ${aliceToken}`);
+    expect(iceRes.status).toBe(200);
+    expect(iceRes.body.iceServers.length).toBeGreaterThanOrEqual(1);
   });
 });

@@ -55,7 +55,8 @@ describe("@katsapp/web-client Zustand chat store", () => {
       sendReceipt: vi.fn(),
       sendTyping: vi.fn(),
       joinConversation: vi.fn(),
-      sendHeartbeat: vi.fn()
+      sendHeartbeat: vi.fn(),
+      sendCallSignal: vi.fn()
     };
 
     const mockApi = {
@@ -135,5 +136,25 @@ describe("@katsapp/web-client Zustand chat store", () => {
       }
     });
     expect(store.getState().messagesByConv[convId]?.[0]?.aiMeta.status).toBe("ENRICHED");
+
+    // Outgoing WebRTC call lifecycle -> remote answer -> hangup
+    store.getState().startCall(convId, bobId, "Bob", "VIDEO");
+    expect(store.getState().activeCall?.status).toBe("CALLING");
+    expect(mockRealtime.sendCallSignal).toHaveBeenCalledWith(
+      "call:offer",
+      expect.objectContaining({ conversationId: convId, targetUserId: bobId })
+    );
+
+    store.getState().handleIncomingCallSignal({
+      event: "call:answer",
+      fromUserId: bobId,
+      conversationId: convId,
+      targetUserId: aliceId,
+      callId: store.getState().activeCall!.callId
+    });
+    expect(store.getState().activeCall?.status).toBe("CONNECTED");
+
+    store.getState().hangupCall();
+    expect(store.getState().activeCall).toBeNull();
   });
 });

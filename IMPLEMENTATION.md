@@ -272,3 +272,58 @@ All runtime, local-environment, and UX gaps identified during the Phase 3 readin
    ```bash
    pnpm db:test:down
    ```
+
+---
+
+## Phase 5 — Rich Features: 24-Hour Ephemeral Stories & WebRTC Calling (`Completed`)
+
+### 1. What Was Built
+
+#### `@katsapp/db-mongo` Story Repositories (`packages/db-mongo/src/client.ts`)
+- Added `createStory`, `findVisibleStories` (enforcing the 24-hour `createdAt >= now - 86400s` window alongside the MongoDB TTL index), and `recordStoryView` (deduplicating viewers by `viewerUserId`).
+
+#### `api-gateway` Stories & ICE Endpoints (`apps/api-gateway/src/stories.ts`, `src/app.ts`)
+- `POST /v1/stories`: Validates `CreateStoryRequestSchema` and persists 24-hour stories in MongoDB.
+- `GET /v1/stories/feed`: Resolves visible contacts & conversation peers via `resolveStoryVisibleUserIds`, strictly excluding any blocked relationships in either direction, and enriches stories with author display metadata.
+- `POST /v1/stories/:id/view`: Enforces blocklist checks (`403 USER_BLOCKED`) and records deduplicated story views.
+- `GET /v1/calls/ice-servers`: Serves WebRTC STUN/TURN ICE server configuration (`buildIceServersConfig`).
+
+#### `realtime-gateway` WebRTC Signaling (`apps/realtime-gateway/src/app.ts`)
+- Added uniform signaling relay for `call:offer`, `call:answer`, `call:ice_candidate`, and `call:hangup` validated via `WsWebRtcSignalEventSchema`.
+- Enforces membership and blocklist checks (`accessResolver.checkAccess`) for **both** caller and target user before forwarding frames to `user:{targetUserId}`.
+
+#### `web-client` Stories & Calling UI (`apps/web-client`)
+- **WebRTC Call State Machine & Socket Wiring** (`src/lib/webrtc/call-machine.ts`, `src/lib/realtime/socket.ts`, `src/stores/chat-store.ts`): Implemented `transitionCallState` (`CALLING` / `RINGING` -> `CONNECTED` -> `ENDED`), `createBrowserPeerConnection`, `RealtimeClient.sendCallSignal`, and Zustand actions (`loadStoriesFeed`, `createStory`, `markStoryViewed`, `startCall`, `acceptCall`, `hangupCall`, `toggleCallMute`, `toggleCallCamera`).
+- **Light-Emerald UI Components** (`src/components/StoriesBar.tsx`, `src/components/StoryModal.tsx`, `src/components/CallModal.tsx`, `ChatSidebar.tsx`, `MessageThread.tsx`, `KatsappShell.tsx`): Emerald-ringed story strip, 24h status composer & viewer modal, audio/video call buttons on 1:1 headers, and `CallModal` overlay.
+
+#### Cross-Service Phase 5 E2E Link Suite (`tests/e2e/src/phase5.e2e.spec.ts`)
+- Verifies Alice posting a story -> Bob loading the feed & recording a view in MongoDB -> ICE server lookup -> live WebSocket WebRTC `call:offer` -> `call:answer` -> `call:hangup` state synchronization across two `web-client` Zustand stores.
+
+---
+
+### 2. How to Check & Verify Phase 5
+
+1. **Run unit tests, build, lint, and typecheck (no Docker required):**
+   ```bash
+   pnpm build && pnpm lint && pnpm typecheck && pnpm test:unit
+   ```
+   Observed unit test coverage (**47 unit tests across 15 test files**):
+   - `@katsapp/db-mongo`: 3 tests (including story creation & viewer deduplication)
+   - `@katsapp/api-gateway`: 4 tests (including blocked-author story filtering & ICE config)
+   - `@katsapp/realtime-gateway`: 2 tests (including `WsWebRtcSignalEventSchema` validation)
+   - `@katsapp/web-client`: 14 tests (including `webrtc.spec.ts` call machine, `stores.spec.ts` call lifecycle, and `StoriesBar` / `StoryModal` / `CallModal` RTL tests)
+   - All Phase 1–4 workspaces: 24 tests
+
+2. **Start Docker test databases and run the full verification suite (`lint` + `typecheck` + `unit` + `integration` + `e2e`):**
+   ```bash
+   pnpm db:test:up
+   pnpm test:all
+   ```
+   Observed integration & E2E coverage:
+   - **Integration tests (18 tests across 9 workspaces):** Includes `@katsapp/db-mongo` (3), `@katsapp/api-gateway` (4, including Stories block-exclusion & deduplicated views), and `@katsapp/realtime-gateway` (3, including WebRTC offer/answer/ICE/hangup relay & `NOT_MEMBER` rejection).
+   - **E2E / Link tests (5 tests across 4 files):** `phase2.e2e.spec.ts` (2), `phase3.e2e.spec.ts` (1), `phase4.e2e.spec.ts` (1), `phase5.e2e.spec.ts` (1).
+
+3. **Shut down test containers:**
+   ```bash
+   pnpm db:test:down
+   ```

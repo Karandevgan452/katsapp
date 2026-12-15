@@ -144,4 +144,98 @@ describe("@katsapp/realtime-gateway integration", () => {
     sockA.close();
     sockB.close();
   });
+
+  it("relays WebRTC call:offer -> call:answer -> call:ice_candidate -> call:hangup and blocks unauthorized peers", async () => {
+    const outsiderId = "99999999-9999-4999-8999-999999999999";
+    const callId = "44444444-4444-4444-8444-444444444444";
+
+    const [tokenA, tokenB, tokenOutsider] = await Promise.all([
+      mintToken(userA, "a@katsapp.dev"),
+      mintToken(userB, "b@katsapp.dev"),
+      mintToken(outsiderId, "out@katsapp.dev")
+    ]);
+
+    const sockA: Socket = ioClient(baseUrl, { auth: { token: tokenA }, reconnection: false });
+    const sockB: Socket = ioClient(baseUrl, { auth: { token: tokenB }, reconnection: false });
+    const sockOut: Socket = ioClient(baseUrl, { auth: { token: tokenOutsider }, reconnection: false });
+
+    await Promise.all([
+      new Promise<void>((resolve) => sockA.on("connect", () => resolve())),
+      new Promise<void>((resolve) => sockB.on("connect", () => resolve())),
+      new Promise<void>((resolve) => sockOut.on("connect", () => resolve()))
+    ]);
+
+    // Allow async room joins to settle
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    // Outsider cannot send call:offer into convId
+    const outsiderRes = await new Promise<{ ok: boolean; code: string }>((resolve) => {
+      sockOut.emit(
+        "call:offer",
+        {
+          conversationId: convId,
+          targetUserId: userB,
+          callId,
+          sdpOrCandidate: { type: "offer", sdp: "fake-sdp" }
+        },
+        resolve
+      );
+    });
+    expect(outsiderRes.ok).toBe(false);
+    expect(outsiderRes.code).toBe("NOT_MEMBER");
+
+    // Authorized offer -> answer -> ice_candidate -> hangup
+    const offerReceived = new Promise<{ fromUserId: string; sdpOrCandidate: { sdp: string } }>(
+      (resolve) => sockB.once("call:offer", resolve)
+    );
+    sockA.emit("call:offer", {
+      conversationId: convId,
+      targetUserId: userB,
+      callId,
+      sdpOrCandidate: { type: "offer", sdp: "offer-sdp" }
+    });
+    const offer = await offerReceived;
+    expect(offer.fromUserId).toBe(userA);
+    expect(offer.sdpOrCandidate.sdp).toBe("offer-sdp");
+
+    const answerReceived = new Promise<{ fromUserId: string; sdpOrCandidate: { sdp: string } }>(
+      (resolve) => sockA.once("call:answer", resolve)
+    );
+    sockB.emit("call:answer", {
+      conversationId: convId,
+      targetUserId: userA,
+      callId,
+      sdpOrCandidate: { type: "answer", sdp: "answer-sdp" }
+    });
+    const answer = await answerReceived;
+    expect(answer.fromUserId).toBe(userB);
+    expect(answer.sdpOrCandidate.sdp).toBe("answer-sdp");
+
+    const iceReceived = new Promise<{ sdpOrCandidate: { candidate: string } }>((resolve) =>
+      sockB.once("call:ice_candidate", resolve)
+    );
+    sockA.emit("call:ice_candidate", {
+      conversationId: convId,
+      targetUserId: userB,
+      callId,
+      sdpOrCandidate: { candidate: "candidate:1 1 UDP 2122252543 127.0.0.1 50000 typ host" }
+    });
+    const ice = await iceReceived;
+    expect(ice.sdpOrCandidate.candidate).toContain("candidate:1");
+
+    const hangupReceived = new Promise<{ callId: string }>((resolve) =>
+      sockA.once("call:hangup", resolve)
+    );
+    sockB.emit("call:hangup", {
+      conversationId: convId,
+      targetUserId: userA,
+      callId
+    });
+    const hangup = await hangupReceived;
+    expect(hangup.callId).toBe(callId);
+
+    sockA.close();
+    sockB.close();
+    sockOut.close();
+  });
 });

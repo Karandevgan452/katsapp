@@ -3,12 +3,21 @@ import cors from "@fastify/cors";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import type { Redis } from "ioredis";
 import type { Collection, Db } from "mongodb";
-import type { MessageDocument } from "@katsapp/db-mongo";
+import { ObjectId } from "mongodb";
+import {
+  createStory,
+  findVisibleStories,
+  type MessageDocument,
+  MONGO_COLLECTIONS,
+  recordStoryView,
+  type StoryDocument
+} from "@katsapp/db-mongo";
 import { type PrismaClient, searchSemanticEmbeddings } from "@katsapp/db-postgres";
 import { z } from "zod";
 import {
   CreateDirectChatSchema,
   CreateGroupChatSchema,
+  CreateStoryRequestSchema,
   OtpRequestSchema,
   OtpVerifySchema,
   PresignMediaRequestSchema,
@@ -25,6 +34,7 @@ import {
 import { type AccessTokenClaims, extractBearerToken, signAccessToken, verifyAccessToken } from "./jwt.js";
 import { buildR2ObjectKey, PRESIGN_EXPIRY_SECONDS, type R2Presigner } from "./media.js";
 import type { SocialServiceClient } from "./social-client.js";
+import { buildIceServersConfig, resolveStoryVisibleUserIds } from "./stories.js";
 
 export const REFRESH_COOKIE_NAME = "katsapp_refresh";
 
@@ -32,6 +42,7 @@ export interface ApiGatewayDeps {
   prisma: PrismaClient;
   mongoDb: Db;
   messagesCol: Collection<MessageDocument>;
+  storiesCol?: Collection<StoryDocument>;
   redis: Redis;
   socialClient: SocialServiceClient;
   r2Presigner: R2Presigner;
@@ -51,6 +62,8 @@ export function buildApiGatewayApp(deps: ApiGatewayDeps): FastifyInstance {
   const app = Fastify({ logger: false });
   const isProd = deps.isProduction ?? process.env.NODE_ENV === "production";
   const aiService = deps.aiService ?? createConfiguredGatewayAiService();
+  const storiesCol =
+    deps.storiesCol ?? deps.mongoDb.collection<StoryDocument>(MONGO_COLLECTIONS.STORIES);
 
   app.register(cookie);
   app.register(cors, {
@@ -484,6 +497,85 @@ export function buildApiGatewayApp(deps: ApiGatewayDeps): FastifyInstance {
       });
     }
   );
+
+  // 7. 24-Hour Ephemeral Stories
+  app.post("/v1/stories", { preHandler: requireAuth }, async (request, reply) => {
+    const parsed = CreateStoryRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "INVALID_STORY_REQUEST", details: parsed.error.flatten() });
+    }
+    const created = await createStory(storiesCol, {
+      userId: request.authUser!.userId,
+      mediaType: parsed.data.mediaType,
+      r2Key: parsed.data.r2Key ?? null,
+      caption: parsed.data.caption ?? null,
+      bgColor: parsed.data.bgColor ?? "#10b981"
+    });
+    return reply.code(201).send({
+      story: {
+        ...created,
+        _id: created._id.toHexString(),
+        createdAt: created.createdAt.toISOString()
+      }
+    });
+  });
+
+  app.get("/v1/stories/feed", { preHandler: requireAuth }, async (request) => {
+    const visibleUserIds = await resolveStoryVisibleUserIds(deps.prisma, request.authUser!.userId);
+    const stories = await findVisibleStories(storiesCol, visibleUserIds);
+    const authorIds = Array.from(new Set(stories.map((s) => s.userId)));
+    const users =
+      authorIds.length > 0
+        ? await deps.prisma.user.findMany({
+            where: { id: { in: authorIds } },
+            select: { id: true, displayName: true, phoneOrEmail: true, avatarR2Key: true }
+          })
+        : [];
+    const authorMap = new Map(users.map((u) => [u.id, u]));
+
+    return {
+      stories: stories.map((s) => ({
+        ...s,
+        _id: s._id.toHexString(),
+        createdAt: s.createdAt.toISOString(),
+        author: authorMap.get(s.userId) ?? null
+      }))
+    };
+  });
+
+  app.post("/v1/stories/:id/view", { preHandler: requireAuth }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!ObjectId.isValid(id)) {
+      return reply.code(400).send({ error: "INVALID_STORY_ID" });
+    }
+    const story = await storiesCol.findOne({ _id: new ObjectId(id) });
+    if (!story) {
+      return reply.code(404).send({ error: "STORY_NOT_FOUND" });
+    }
+
+    if (story.userId !== request.authUser!.userId) {
+      const blocked = await deps.prisma.userContact.findFirst({
+        where: {
+          isBlocked: true,
+          OR: [
+            { ownerId: story.userId, contactUserId: request.authUser!.userId },
+            { ownerId: request.authUser!.userId, contactUserId: story.userId }
+          ]
+        }
+      });
+      if (blocked) {
+        return reply.code(403).send({ error: "USER_BLOCKED" });
+      }
+    }
+
+    const newlyRecorded = await recordStoryView(storiesCol, id, request.authUser!.userId);
+    return reply.code(200).send({ viewed: true, newlyRecorded });
+  });
+
+  // 8. WebRTC ICE Server Configuration
+  app.get("/v1/calls/ice-servers", { preHandler: requireAuth }, async () => {
+    return { iceServers: buildIceServersConfig() };
+  });
 
   return app;
 }

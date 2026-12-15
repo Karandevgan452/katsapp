@@ -1,5 +1,6 @@
 import type {
   AuthUser,
+  CreateStoryRequest,
   PresignMediaRequest,
   PresignMediaResponse,
   SemanticSearchRequest,
@@ -42,6 +43,23 @@ export interface ServerContact {
   savedName: string | null;
   isBlocked: boolean;
   contactUser: AuthUser;
+}
+
+export interface StoryFeedItem {
+  _id: string;
+  userId: string;
+  mediaType: "TEXT" | "IMAGE" | "VIDEO";
+  r2Key: string | null;
+  caption: string | null;
+  bgColor: string | null;
+  viewers: Array<{ userId: string; viewedAt: string }>;
+  createdAt: string;
+  author: {
+    id: string;
+    displayName: string;
+    phoneOrEmail: string;
+    avatarR2Key: string | null;
+  } | null;
 }
 
 export class ApiError extends Error {
@@ -287,5 +305,27 @@ export class KatsappApiClient {
       method: "POST",
       body: JSON.stringify({})
     });
+  }
+
+  async createStory(req: CreateStoryRequest): Promise<{ story: StoryFeedItem }> {
+    return this.request("/v1/stories", {
+      method: "POST",
+      body: JSON.stringify(req)
+    });
+  }
+
+  async getStoriesFeed(): Promise<{ stories: StoryFeedItem[] }> {
+    return this.request("/v1/stories/feed");
+  }
+
+  async viewStory(storyId: string): Promise<{ viewed: boolean; newlyRecorded: boolean }> {
+    return this.request(`/v1/stories/${encodeURIComponent(storyId)}/view`, {
+      method: "POST",
+      body: JSON.stringify({})
+    });
+  }
+
+  async getIceServers(): Promise<{ iceServers: RTCIceServer[] }> {
+    return this.request("/v1/calls/ice-servers");
   }
 }

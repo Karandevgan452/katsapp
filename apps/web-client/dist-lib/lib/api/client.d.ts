@@ -1,4 +1,4 @@
-import type { AuthUser, PresignMediaRequest, PresignMediaResponse, SemanticSearchRequest, SemanticSearchResponse, ThreadCatchupResponse } from "@katsapp/shared-types";
+import type { AuthUser, CreateStoryRequest, PresignMediaRequest, PresignMediaResponse, SemanticSearchRequest, SemanticSearchResponse, ThreadCatchupResponse } from "@katsapp/shared-types";
 import type { ServerMessageRecord } from "../db/repositories.js";
 export interface ApiClientOptions {
     baseUrl?: string;
@@ -32,6 +32,25 @@ export interface ServerContact {
     savedName: string | null;
     isBlocked: boolean;
     contactUser: AuthUser;
+}
+export interface StoryFeedItem {
+    _id: string;
+    userId: string;
+    mediaType: "TEXT" | "IMAGE" | "VIDEO";
+    r2Key: string | null;
+    caption: string | null;
+    bgColor: string | null;
+    viewers: Array<{
+        userId: string;
+        viewedAt: string;
+    }>;
+    createdAt: string;
+    author: {
+        id: string;
+        displayName: string;
+        phoneOrEmail: string;
+        avatarR2Key: string | null;
+    } | null;
 }
 export declare class ApiError extends Error {
     readonly status: number;
@@ -109,5 +128,18 @@ export declare class KatsappApiClient {
     }): Promise<void>;
     semanticSearch(req: SemanticSearchRequest): Promise<SemanticSearchResponse>;
     catchupConversation(conversationId: string): Promise<ThreadCatchupResponse>;
+    createStory(req: CreateStoryRequest): Promise<{
+        story: StoryFeedItem;
+    }>;
+    getStoriesFeed(): Promise<{
+        stories: StoryFeedItem[];
+    }>;
+    viewStory(storyId: string): Promise<{
+        viewed: boolean;
+        newlyRecorded: boolean;
+    }>;
+    getIceServers(): Promise<{
+        iceServers: RTCIceServer[];
+    }>;
 }
 //# sourceMappingURL=client.d.ts.map

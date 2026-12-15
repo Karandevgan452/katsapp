@@ -2,17 +2,22 @@
 
 import { useMemo, useState } from "react";
 import { BellOff, LogOut, Plus, Search, Sparkles, Users, Wifi, WifiOff } from "lucide-react";
+import type { StoryFeedItem } from "../lib/api/client.js";
 import type { LocalConversation } from "../lib/db/schema.js";
+import { StoriesBar } from "./StoriesBar.js";
 
 export interface ChatSidebarProps {
   currentUserId: string;
   currentUserName: string;
   conversations: LocalConversation[];
+  stories?: StoryFeedItem[];
   activeConversationId: string | null;
   isConnected: boolean;
   onSelectConversation: (conversationId: string) => void;
   onOpenNewChat: () => void;
   onOpenSemanticSearch?: () => void;
+  onCreateStory?: () => void;
+  onViewStory?: (story: StoryFeedItem) => void;
   onLogout: () => void;
 }
 
@@ -36,11 +41,14 @@ export function ChatSidebar({
   currentUserId,
   currentUserName,
   conversations,
+  stories = [],
   activeConversationId,
   isConnected,
   onSelectConversation,
   onOpenNewChat,
   onOpenSemanticSearch,
+  onCreateStory,
+  onViewStory,
   onLogout
 }: ChatSidebarProps) {
   const [query, setQuery] = useState("");
@@ -126,6 +134,15 @@ export function ChatSidebar({
           />
         </div>
       </div>
+
+      {onCreateStory && onViewStory && (
+        <StoriesBar
+          currentUserId={currentUserId}
+          stories={stories}
+          onCreateStory={onCreateStory}
+          onViewStory={onViewStory}
+        />
+      )}
 
       <div className="flex-1 overflow-y-auto divide-y divide-[#f1f6f3]">
         {filtered.length === 0 ? (

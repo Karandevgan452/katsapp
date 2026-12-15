@@ -18,6 +18,16 @@ export class RealtimeClient {
         sock.on("receipt:updated", (payload) => handlers.onReceiptUpdated?.(payload));
         sock.on("typing:update", (payload) => handlers.onTypingUpdate?.(payload));
         sock.on("message:ai_enriched", (payload) => handlers.onAiEnriched?.(payload));
+        for (const signalEvent of [
+            "call:offer",
+            "call:answer",
+            "call:ice_candidate",
+            "call:hangup"
+        ]) {
+            sock.on(signalEvent, (payload) => {
+                handlers.onCallSignal?.({ event: signalEvent, ...payload });
+            });
+        }
         this.socket = sock;
         return sock;
     }
@@ -53,6 +63,12 @@ export class RealtimeClient {
             return;
         }
         this.socket.emit("presence:heartbeat", { timestamp: new Date().toISOString() });
+    }
+    sendCallSignal(event, payload) {
+        if (!this.socket?.connected) {
+            return;
+        }
+        this.socket.emit(event, payload);
     }
     disconnect() {
         if (this.socket) {

@@ -6,6 +6,21 @@ import type {
   WsMessageSendPayload
 } from "@katsapp/shared-types";
 
+export type WebRtcSignalEventName =
+  | "call:offer"
+  | "call:answer"
+  | "call:ice_candidate"
+  | "call:hangup";
+
+export interface WebRtcSignalInbound {
+  event: WebRtcSignalEventName;
+  fromUserId: string;
+  conversationId: string;
+  targetUserId: string;
+  callId: string;
+  sdpOrCandidate?: Record<string, unknown>;
+}
+
 export interface SocketHandlers {
   onConnect?: () => void;
   onDisconnect?: (reason: string) => void;
@@ -23,6 +38,7 @@ export interface SocketHandlers {
     isTyping: boolean;
   }) => void;
   onAiEnriched?: (payload: WsMessageAiEnrichedPayload) => void;
+  onCallSignal?: (signal: WebRtcSignalInbound) => void;
 }
 
 export class RealtimeClient {
@@ -47,6 +63,16 @@ export class RealtimeClient {
     sock.on("receipt:updated", (payload) => handlers.onReceiptUpdated?.(payload));
     sock.on("typing:update", (payload) => handlers.onTypingUpdate?.(payload));
     sock.on("message:ai_enriched", (payload) => handlers.onAiEnriched?.(payload));
+    for (const signalEvent of [
+      "call:offer",
+      "call:answer",
+      "call:ice_candidate",
+      "call:hangup"
+    ] as const) {
+      sock.on(signalEvent, (payload) => {
+        handlers.onCallSignal?.({ event: signalEvent, ...payload });
+      });
+    }
 
     this.socket = sock;
     return sock;
@@ -89,6 +115,21 @@ export class RealtimeClient {
       return;
     }
     this.socket.emit("presence:heartbeat", { timestamp: new Date().toISOString() });
+  }
+
+  sendCallSignal(
+    event: WebRtcSignalEventName,
+    payload: {
+      conversationId: string;
+      targetUserId: string;
+      callId: string;
+      sdpOrCandidate?: Record<string, unknown>;
+    }
+  ): void {
+    if (!this.socket?.connected) {
+      return;
+    }
+    this.socket.emit(event, payload);
   }
 
   disconnect(): void {

@@ -2,15 +2,18 @@
 
 import { useEffect, useState } from "react";
 import type { MessageContentType } from "@katsapp/shared-types";
+import type { StoryFeedItem } from "../lib/api/client.js";
 import { uploadMediaDirectToR2 } from "../lib/media/upload.js";
 import { registerServiceWorkerAndPush } from "../lib/notifications/push.js";
 import { defaultApiClient, useAuthStore } from "../stores/auth-store.js";
 import { useChatStore } from "../stores/chat-store.js";
+import { CallModal } from "./CallModal.js";
 import { ChatSidebar } from "./ChatSidebar.js";
 import { MessageThread } from "./MessageThread.js";
 import { NewChatModal } from "./NewChatModal.js";
 import { OtpLoginView } from "./OtpLoginView.js";
 import { SemanticSearchModal } from "./SemanticSearchModal.js";
+import { StoryComposerModal, StoryViewerModal } from "./StoryModal.js";
 
 export function KatsappShell() {
   const user = useAuthStore((s) => s.user);
@@ -45,9 +48,21 @@ export function KatsappShell() {
   const searchSemantic = useChatStore((s) => s.searchSemantic);
   const requestThreadCatchup = useChatStore((s) => s.requestThreadCatchup);
   const clearCatchup = useChatStore((s) => s.clearCatchup);
+  const stories = useChatStore((s) => s.stories);
+  const activeCall = useChatStore((s) => s.activeCall);
+  const loadStoriesFeed = useChatStore((s) => s.loadStoriesFeed);
+  const createStory = useChatStore((s) => s.createStory);
+  const markStoryViewed = useChatStore((s) => s.markStoryViewed);
+  const startCall = useChatStore((s) => s.startCall);
+  const acceptCall = useChatStore((s) => s.acceptCall);
+  const hangupCall = useChatStore((s) => s.hangupCall);
+  const toggleCallMute = useChatStore((s) => s.toggleCallMute);
+  const toggleCallCamera = useChatStore((s) => s.toggleCallCamera);
 
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [storyComposerOpen, setStoryComposerOpen] = useState(false);
+  const [viewingStory, setViewingStory] = useState<StoryFeedItem | null>(null);
 
   useEffect(() => {
     void bootstrapSession();
@@ -57,11 +72,12 @@ export function KatsappShell() {
     if (!user || !accessToken) return;
     void initializeLocal(user.id);
     connectRealtime(user.id, accessToken);
+    void loadStoriesFeed().catch(() => {});
     void registerServiceWorkerAndPush(defaultApiClient);
     return () => {
       disconnectRealtime();
     };
-  }, [user, accessToken, initializeLocal, connectRealtime, disconnectRealtime]);
+  }, [user, accessToken, initializeLocal, connectRealtime, disconnectRealtime, loadStoriesFeed]);
 
   if (!user || !accessToken) {
     return (
@@ -96,11 +112,17 @@ export function KatsappShell() {
         currentUserId={user.id}
         currentUserName={user.displayName}
         conversations={conversations}
+        stories={stories}
         activeConversationId={activeConversationId}
         isConnected={isConnected}
         onSelectConversation={(id) => void selectConversation(id)}
         onOpenNewChat={() => setNewChatOpen(true)}
         onOpenSemanticSearch={() => setSearchOpen(true)}
+        onCreateStory={() => setStoryComposerOpen(true)}
+        onViewStory={(story) => {
+          setViewingStory(story);
+          void markStoryViewed(story._id);
+        }}
         onLogout={() => void logout()}
       />
 
@@ -149,6 +171,11 @@ export function KatsappShell() {
         onClearCatchup={
           activeConversationId ? () => clearCatchup(activeConversationId) : undefined
         }
+        onStartCall={
+          activeConversationId
+            ? (peerId, peerName, kind) => startCall(activeConversationId, peerId, peerName, kind)
+            : undefined
+        }
       />
 
       <NewChatModal
@@ -167,6 +194,24 @@ export function KatsappShell() {
         onClose={() => setSearchOpen(false)}
         onSearch={(q) => searchSemantic(q)}
         onSelectConversation={(id) => void selectConversation(id)}
+      />
+
+      <StoryComposerModal
+        open={storyComposerOpen}
+        onClose={() => setStoryComposerOpen(false)}
+        onPublish={async (req) => {
+          await createStory(req);
+        }}
+      />
+
+      <StoryViewerModal story={viewingStory} onClose={() => setViewingStory(null)} />
+
+      <CallModal
+        call={activeCall}
+        onAccept={acceptCall}
+        onHangup={hangupCall}
+        onToggleMute={toggleCallMute}
+        onToggleCamera={toggleCallCamera}
       />
     </div>
   );

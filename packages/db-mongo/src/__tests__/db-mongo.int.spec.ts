@@ -2,10 +2,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { generateUuidV7 } from "@katsapp/shared-types";
 import {
   connectMongo,
+  createStory,
   ensureMongoIndexes,
   findMessagesByConversation,
+  findVisibleStories,
   type MessageDocument,
   type MongoHandle,
+  recordStoryView,
   STORY_TTL_SECONDS,
   upsertMessageIdempotent
 } from "../index.js";
@@ -80,5 +83,32 @@ describe("@katsapp/db-mongo integration", () => {
       limit: 2
     });
     expect(page2.map((m) => m._id)).toEqual([id1]);
+  });
+
+  it("persists 24h stories, filters expired stories, and deduplicates viewers", async () => {
+    const now = new Date("2026-12-15T10:00:00Z");
+    const fresh = await createStory(handle.stories, {
+      userId: "u-alice",
+      mediaType: "TEXT",
+      caption: "Fresh story",
+      createdAt: new Date(now.getTime() - 60_000)
+    });
+    await createStory(handle.stories, {
+      userId: "u-alice",
+      mediaType: "TEXT",
+      caption: "Expired story",
+      createdAt: new Date(now.getTime() - (STORY_TTL_SECONDS + 10) * 1000)
+    });
+
+    const visible = await findVisibleStories(handle.stories, ["u-alice"], now);
+    expect(visible).toHaveLength(1);
+    expect(visible[0]?.caption).toBe("Fresh story");
+
+    expect(await recordStoryView(handle.stories, fresh._id.toHexString(), "u-bob")).toBe(true);
+    expect(await recordStoryView(handle.stories, fresh._id.toHexString(), "u-bob")).toBe(false);
+
+    const stored = await handle.stories.findOne({ _id: fresh._id });
+    expect(stored?.viewers).toHaveLength(1);
+    expect(stored?.viewers[0]?.userId).toBe("u-bob");
   });
 });
