@@ -207,3 +207,68 @@ This document records what was implemented in each phase, key configuration note
    ```bash
    pnpm db:test:down
    ```
+
+---
+
+## Planned: Phase 7 — `post-dev-gap-fill` (Local Full-Stack Parity & UX Gap Closure)
+
+All runtime, local-environment, and UX gaps identified during the Phase 3 readiness audit are queued into **Phase 7 (`post-dev-gap-fill`)** in [ROADMAP.md](ROADMAP.md) to be resolved together after Phases 4–6:
+1. **One-Command Local Dev Boot:** `.env.example`, `docker-compose.dev.yml` (Postgres + Mongo + Redis + MinIO), auto-migrations, `.env` loading in backend entrypoints, and root `pnpm dev`.
+2. **Local S3/R2 Media Parity & Previews:** `R2_ENDPOINT` / path-style override for MinIO, `GET /v1/media/url` signed read endpoint, and inline `<img>` / audio / video / file rendering in `web-client`.
+3. **Zero-Cost Local AI Option:** Ollama adapter (`nomic-embed-text` 768-dim + local chat model) alongside free-tier cloud providers.
+4. **Real Web Push Delivery:** `web-push` VAPID integration in `messaging-service` consuming `push:sub:{userId}` from Redis.
+5. **UX Completeness:** Emoji reactions (`message:reaction`), profile edit modal, online/last-seen presence badges in thread headers, and virtualized scrolling.
+
+---
+
+## Phase 4 — Asynchronous AI Cognition Pipeline & Semantic Search (`Completed`)
+
+### 1. What Was Built
+
+#### `ai-cognition-worker` (`apps/ai-cognition-worker`, Background Worker)
+- **Gate 1 — Heuristic Filter** (`src/heuristic.ts`): Skips non-text frames, empty messages, emoji/punctuation-only messages, common acknowledgments (`"ok"`, `"thanks"`, `"lol"`, etc.), and messages under `4` words; marks MongoDB `aiMeta.status = "SKIPPED"` with zero embedding/LLM API calls, and respects user `aiFeaturesEnabled = false`.
+- **Gate 2 — Semantic Memory Indexing** (`src/providers.ts`, `src/worker.ts`): Consumes `stream:messages:ingest` (`cg-ai`), validates 768-dimensional vectors via Vercel AI SDK (`@ai-sdk/google` / `@ai-sdk/openai` or deterministic fallback), and upserts compact snippets + embeddings into PostgreSQL `message_embeddings` (`pgvector`).
+- **Gate 3 — Structured Intent & Action Extraction** (`src/providers.ts`, `src/worker.ts`): Strictly validates extracted `{ intent, actions }` via Zod (`parseExtractionSafely`), updates MongoDB `aiMeta.status = "ENRICHED"`, and publishes `message:ai_enriched` over Redis Pub/Sub (`pubsub:conv:{convId}`).
+
+#### `api-gateway` AI Endpoints (`apps/api-gateway`)
+- **Semantic Search & Unread Catch-Up** (`src/ai.ts`, `src/app.ts`):
+  - `POST /v1/search/semantic`: Embeds query into 768 dimensions and executes participant-scoped HNSW cosine similarity search (`searchSemanticEmbeddings`), preventing cross-conversation leakage.
+  - `POST /v1/conversations/:id/catchup`: Verifies `conversation_participants` membership (`403` for non-members), fetches up to `150` unread MongoDB messages after `lastReadMessageId`, and returns `{ unreadCount, summary: { keyDecisions, actionItems, mentions } }`.
+
+#### `web-client` AI UI & State (`apps/web-client`)
+- **Dexie & Store Updates** (`src/lib/db/repositories.ts`, `src/lib/api/client.ts`, `src/stores/chat-store.ts`): Added `applyMessageAiEnriched`, `semanticSearch`, `catchupConversation`, and live Socket.io `onAiEnriched` -> `handleAiEnriched`.
+- **Light-Emerald AI Components** (`src/components/SemanticSearchModal.tsx`, `src/components/ThreadCatchupPanel.tsx`, `src/components/ChatSidebar.tsx`, `src/components/MessageThread.tsx`, `src/components/KatsappShell.tsx`):
+  - One-tap AI action chips on enriched messages (`CalendarPlus` / `CheckSquare` with saved feedback).
+  - Semantic Search modal accessible from the sidebar header.
+  - `"Catch Up AI"` header action opening the 3-column summary panel (`Key Decisions`, `Action Items`, `Mentions`).
+
+#### Cross-Service Phase 4 E2E Link Suite (`tests/e2e/src/phase4.e2e.spec.ts`)
+- Verifies live `realtime-gateway` -> `messaging-service` + `ai-cognition-worker` -> heuristic skip for `"ok"` -> 768-dim `pgvector` upsert + MongoDB `aiMeta` enrichment -> live `message:ai_enriched` WebSocket delivery into client Dexie -> participant-scoped semantic search isolation -> unread thread catch-up.
+
+---
+
+### 2. How to Check & Verify Phase 4
+
+1. **Run unit tests, build, lint, and typecheck (no Docker required):**
+   ```bash
+   pnpm build && pnpm lint && pnpm typecheck && pnpm test:unit
+   ```
+   Observed unit test coverage (**42 unit tests across 14 test files**):
+   - `@katsapp/ai-cognition-worker`: 3 tests (`src/__tests__/ai-cognition.spec.ts`)
+   - `@katsapp/api-gateway`: 3 tests (including 150-msg catchup cap & deterministic fallback AI)
+   - `@katsapp/web-client`: 11 tests (including AI action chips, `SemanticSearchModal`, `ThreadCatchupPanel`, Dexie & Zustand `handleAiEnriched`)
+   - All Phase 1–3 workspaces: 25 tests
+
+2. **Start Docker test databases and run the full verification suite (`lint` + `typecheck` + `unit` + `integration` + `e2e`):**
+   ```bash
+   pnpm db:test:up
+   pnpm test:all
+   ```
+   Observed integration & E2E coverage:
+   - **Integration tests (15 tests across 9 workspaces):** Includes `@katsapp/ai-cognition-worker` (heuristic skip with 0 AI calls, `pgvector` upsert, MongoDB `aiMeta`, Pub/Sub `message:ai_enriched`) and `@katsapp/api-gateway` (semantic search authorization isolation + 30-message unread catch-up & `403` non-member guard).
+   - **E2E / Link tests (4 tests across 3 files):** `phase2.e2e.spec.ts` (2), `phase3.e2e.spec.ts` (1), `phase4.e2e.spec.ts` (1).
+
+3. **Shut down test containers:**
+   ```bash
+   pnpm db:test:down
+   ```

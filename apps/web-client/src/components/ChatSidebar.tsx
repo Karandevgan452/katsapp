@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BellOff, LogOut, Plus, Search, Users, Wifi, WifiOff } from "lucide-react";
+import { BellOff, LogOut, Plus, Search, Sparkles, Users, Wifi, WifiOff } from "lucide-react";
 import type { LocalConversation } from "../lib/db/schema.js";
 
 export interface ChatSidebarProps {
@@ -12,6 +12,7 @@ export interface ChatSidebarProps {
   isConnected: boolean;
   onSelectConversation: (conversationId: string) => void;
   onOpenNewChat: () => void;
+  onOpenSemanticSearch?: () => void;
   onLogout: () => void;
 }
 
@@ -39,6 +40,7 @@ export function ChatSidebar({
   isConnected,
   onSelectConversation,
   onOpenNewChat,
+  onOpenSemanticSearch,
   onLogout
 }: ChatSidebarProps) {
   const [query, setQuery] = useState("");
@@ -82,6 +84,17 @@ export function ChatSidebar({
         </div>
 
         <div className="flex items-center gap-1.5">
+          {onOpenSemanticSearch && (
+            <button
+              type="button"
+              onClick={onOpenSemanticSearch}
+              aria-label="AI semantic search"
+              title="AI Semantic Search"
+              className="rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 p-2 transition"
+            >
+              <Sparkles className="h-4 w-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenNewChat}

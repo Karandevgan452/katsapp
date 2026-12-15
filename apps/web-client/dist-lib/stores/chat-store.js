@@ -1,6 +1,6 @@
 import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
-import { applyConversationReceipt, clearConversationUnread, enqueueOutgoingMessage, getConversationsSorted, getDeltaCursor, getMessagesForConversation, getPendingOutbox, markMessageSent, mergeDeltaMessages, saveIncomingMessage } from "../lib/db/repositories.js";
+import { applyConversationReceipt, applyMessageAiEnriched, clearConversationUnread, enqueueOutgoingMessage, getConversationsSorted, getDeltaCursor, getMessagesForConversation, getPendingOutbox, markMessageSent, mergeDeltaMessages, saveIncomingMessage } from "../lib/db/repositories.js";
 import { KatsappLocalDb as LocalDbClass } from "../lib/db/schema.js";
 import { RealtimeClient } from "../lib/realtime/socket.js";
 import { defaultApiClient } from "./auth-store.js";
@@ -35,6 +35,7 @@ export function createChatStore(deps) {
         isConnected: false,
         isSyncing: false,
         replyDraft: null,
+        catchupByConv: {},
         async initializeLocal(userId) {
             const [conversations, contacts] = await Promise.all([
                 getConversationsSorted(deps.db),
@@ -75,6 +76,9 @@ export function createChatStore(deps) {
                 },
                 onTypingUpdate: (payload) => {
                     get().handleTypingUpdate(payload);
+                },
+                onAiEnriched: (payload) => {
+                    void get().handleAiEnriched(payload);
                 }
             });
         },
@@ -258,6 +262,32 @@ export function createChatStore(deps) {
                     }
                 };
             });
+        },
+        async handleAiEnriched(payload) {
+            await applyMessageAiEnriched(deps.db, payload.messageId, payload.aiMeta);
+            const msgs = await getMessagesForConversation(deps.db, payload.conversationId);
+            set((state) => ({
+                messagesByConv: { ...state.messagesByConv, [payload.conversationId]: msgs }
+            }));
+        },
+        async searchSemantic(query, conversationId) {
+            return deps.apiClient.semanticSearch({
+                query,
+                ...(conversationId ? { conversationId } : {}),
+                limit: 15
+            });
+        },
+        async requestThreadCatchup(conversationId) {
+            const res = await deps.apiClient.catchupConversation(conversationId);
+            set((state) => ({
+                catchupByConv: { ...state.catchupByConv, [conversationId]: res }
+            }));
+            return res;
+        },
+        clearCatchup(conversationId) {
+            set((state) => ({
+                catchupByConv: { ...state.catchupByConv, [conversationId]: undefined }
+            }));
         },
         async startDirectChatByLookup(phoneOrEmail) {
             const { user } = await deps.apiClient.lookupUser(phoneOrEmail);

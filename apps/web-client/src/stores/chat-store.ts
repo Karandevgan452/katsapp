@@ -4,12 +4,16 @@ import type {
   MediaAttachment,
   MessageContentType,
   ReplyPreview,
+  SemanticSearchResponse,
+  ThreadCatchupResponse,
   WsMessageAckPayload,
+  WsMessageAiEnrichedPayload,
   WsMessageNewPayload
 } from "@katsapp/shared-types";
 import type { KatsappApiClient, ServerConversation } from "../lib/api/client.js";
 import {
   applyConversationReceipt,
+  applyMessageAiEnriched,
   clearConversationUnread,
   enqueueOutgoingMessage,
   getConversationsSorted,
@@ -40,6 +44,7 @@ export interface ChatState {
   isConnected: boolean;
   isSyncing: boolean;
   replyDraft: ReplyPreview | null;
+  catchupByConv: Record<string, ThreadCatchupResponse | undefined>;
 
   initializeLocal: (userId: string) => Promise<void>;
   connectRealtime: (userId: string, accessToken: string) => void;
@@ -68,6 +73,10 @@ export interface ChatState {
     userId: string;
     isTyping: boolean;
   }) => void;
+  handleAiEnriched: (payload: WsMessageAiEnrichedPayload) => Promise<void>;
+  searchSemantic: (query: string, conversationId?: string) => Promise<SemanticSearchResponse>;
+  requestThreadCatchup: (conversationId: string) => Promise<ThreadCatchupResponse>;
+  clearCatchup: (conversationId: string) => void;
   startDirectChatByLookup: (phoneOrEmail: string) => Promise<LocalConversation>;
   createGroupChat: (title: string, memberEmailsOrPhones: string[]) => Promise<LocalConversation>;
   toggleMuteConversation: (conversationId: string, isMuted: boolean) => Promise<void>;
@@ -124,6 +133,7 @@ export function createChatStore(deps: {
     isConnected: false,
     isSyncing: false,
     replyDraft: null,
+    catchupByConv: {},
 
     async initializeLocal(userId: string) {
       const [conversations, contacts] = await Promise.all([
@@ -166,6 +176,9 @@ export function createChatStore(deps: {
         },
         onTypingUpdate: (payload) => {
           get().handleTypingUpdate(payload);
+        },
+        onAiEnriched: (payload) => {
+          void get().handleAiEnriched(payload);
         }
       });
     },
@@ -365,6 +378,36 @@ export function createChatStore(deps: {
           }
         };
       });
+    },
+
+    async handleAiEnriched(payload) {
+      await applyMessageAiEnriched(deps.db, payload.messageId, payload.aiMeta);
+      const msgs = await getMessagesForConversation(deps.db, payload.conversationId);
+      set((state) => ({
+        messagesByConv: { ...state.messagesByConv, [payload.conversationId]: msgs }
+      }));
+    },
+
+    async searchSemantic(query, conversationId) {
+      return deps.apiClient.semanticSearch({
+        query,
+        ...(conversationId ? { conversationId } : {}),
+        limit: 15
+      });
+    },
+
+    async requestThreadCatchup(conversationId) {
+      const res = await deps.apiClient.catchupConversation(conversationId);
+      set((state) => ({
+        catchupByConv: { ...state.catchupByConv, [conversationId]: res }
+      }));
+      return res;
+    },
+
+    clearCatchup(conversationId) {
+      set((state) => ({
+        catchupByConv: { ...state.catchupByConv, [conversationId]: undefined }
+      }));
     },
 
     async startDirectChatByLookup(phoneOrEmail: string) {

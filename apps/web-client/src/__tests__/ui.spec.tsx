@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { ChatSidebar } from "../components/ChatSidebar.js";
 import { MessageThread } from "../components/MessageThread.js";
 import { OtpLoginView } from "../components/OtpLoginView.js";
+import { SemanticSearchModal } from "../components/SemanticSearchModal.js";
+import { ThreadCatchupPanel } from "../components/ThreadCatchupPanel.js";
 import type { LocalConversation, LocalMessage } from "../lib/db/schema.js";
 
 describe("@katsapp/web-client light-green UI components", () => {
@@ -158,5 +160,106 @@ describe("@katsapp/web-client light-green UI components", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() => expect(onSendMessage).toHaveBeenCalledWith("Green UI ready", null));
+  });
+
+  it("renders AI action chips, SemanticSearchModal, and ThreadCatchupPanel", async () => {
+    const conv: LocalConversation = {
+      id: "c1",
+      type: "GROUP",
+      title: "Launch Ops",
+      avatarR2Key: null,
+      lastMessagePreview: "Team sync tomorrow",
+      lastMessageId: null,
+      lastMessageAt: 2000,
+      unreadCount: 0,
+      isMuted: false,
+      participants: []
+    };
+    const msgs: LocalMessage[] = [
+      {
+        id: "0193c8a1-7b20-7000-8000-000000000002",
+        convId: "c1",
+        senderId: "u2",
+        type: "TEXT",
+        body: "Team sync tomorrow at 10 AM",
+        replyTo: null,
+        media: null,
+        reactions: [],
+        status: "READ",
+        aiMeta: {
+          status: "ENRICHED",
+          intent: "EVENT",
+          actions: [{ type: "CALENDAR_EVENT", title: "Team sync at 10 AM" }]
+        },
+        createdAt: 2000
+      }
+    ];
+
+    render(
+      <MessageThread
+        currentUserId="u1"
+        conversation={conv}
+        messages={msgs}
+        typingUserIds={[]}
+        isPeerBlocked={false}
+        replyDraft={null}
+        onSetReplyDraft={vi.fn()}
+        onSendMessage={vi.fn()}
+        onUploadFile={vi.fn()}
+        onTypingChange={vi.fn()}
+        onToggleMute={vi.fn()}
+        onToggleBlock={vi.fn()}
+      />
+    );
+
+    const chip = screen.getByRole("button", { name: "Team sync at 10 AM" });
+    fireEvent.click(chip);
+    expect(screen.getByRole("button", { name: "Saved: Team sync at 10 AM" })).toBeInTheDocument();
+
+    const onSearch = vi.fn().mockResolvedValue({
+      results: [
+        {
+          messageId: "0193c8a1-7b20-7000-8000-000000000002",
+          conversationId: "c1",
+          snippet: "wifi password is emerald",
+          score: 0.92,
+          createdAt: "2026-12-14T10:00:00Z"
+        }
+      ]
+    });
+    const onSelectConv = vi.fn();
+    render(
+      <SemanticSearchModal
+        open={true}
+        onClose={vi.fn()}
+        onSearch={onSearch}
+        onSelectConversation={onSelectConv}
+      />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/wifi password/i), {
+      target: { value: "wifi password" }
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    await waitFor(() => expect(screen.getByText("wifi password is emerald")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("wifi password is emerald"));
+    expect(onSelectConv).toHaveBeenCalledWith("c1");
+
+    render(
+      <ThreadCatchupPanel
+        catchup={{
+          unreadCount: 25,
+          summary: {
+            keyDecisions: ["Ship v1 Friday"],
+            actionItems: ["Verify pgvector index"],
+            mentions: ["@karan"]
+          }
+        }}
+        onDismiss={vi.fn()}
+      />
+    );
+    expect(screen.getByText("AI Thread Catch-Up (25 unread)")).toBeInTheDocument();
+    expect(screen.getByText("Ship v1 Friday")).toBeInTheDocument();
+    expect(screen.getByText("@karan")).toBeInTheDocument();
   });
 });

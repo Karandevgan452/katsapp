@@ -1,7 +1,10 @@
 import type {
   AuthUser,
   PresignMediaRequest,
-  PresignMediaResponse
+  PresignMediaResponse,
+  SemanticSearchRequest,
+  SemanticSearchResponse,
+  ThreadCatchupResponse
 } from "@katsapp/shared-types";
 import type { ServerMessageRecord } from "../db/repositories.js";
 
@@ -269,6 +272,20 @@ export class KatsappApiClient {
     await this.request("/v1/notifications/push-subscription", {
       method: "POST",
       body: JSON.stringify(subscription)
+    });
+  }
+
+  async semanticSearch(req: SemanticSearchRequest): Promise<SemanticSearchResponse> {
+    return this.request("/v1/search/semantic", {
+      method: "POST",
+      body: JSON.stringify(req)
+    });
+  }
+
+  async catchupConversation(conversationId: string): Promise<ThreadCatchupResponse> {
+    return this.request(`/v1/conversations/${encodeURIComponent(conversationId)}/catchup`, {
+      method: "POST",
+      body: JSON.stringify({})
     });
   }
 }

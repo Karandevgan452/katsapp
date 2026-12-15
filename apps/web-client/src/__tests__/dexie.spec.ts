@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { generateUuidV7 } from "@katsapp/shared-types";
 import {
   applyConversationReceipt,
+  applyMessageAiEnriched,
   createLocalDb,
   enqueueOutgoingMessage,
   getDeltaCursor,
@@ -148,5 +149,14 @@ describe("@katsapp/web-client Dexie local-first repositories", () => {
       { id: m2, status: "READ" }
     ]);
     expect(await getDeltaCursor(db)).toBe(m2);
+
+    await applyMessageAiEnriched(db, m2, {
+      status: "ENRICHED",
+      intent: "EVENT",
+      actions: [{ type: "CALENDAR_EVENT", title: "Release Sync" }]
+    });
+    const enriched = await db.messages.get(m2);
+    expect(enriched?.aiMeta.status).toBe("ENRICHED");
+    expect(enriched?.aiMeta.actions[0]?.title).toBe("Release Sync");
   });
 });

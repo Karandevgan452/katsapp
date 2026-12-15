@@ -4,7 +4,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import type { Redis } from "ioredis";
 import type { Collection, Db } from "mongodb";
 import type { MessageDocument } from "@katsapp/db-mongo";
-import type { PrismaClient } from "@katsapp/db-postgres";
+import { type PrismaClient, searchSemanticEmbeddings } from "@katsapp/db-postgres";
 import { z } from "zod";
 import {
   CreateDirectChatSchema,
@@ -12,10 +12,16 @@ import {
   OtpRequestSchema,
   OtpVerifySchema,
   PresignMediaRequestSchema,
+  SemanticSearchRequestSchema,
   SyncDeltaQuerySchema,
   UpdateGroupMemberSchema,
   UuidSchema
 } from "@katsapp/shared-types";
+import {
+  createConfiguredGatewayAiService,
+  type GatewayAiService,
+  MAX_CATCHUP_MESSAGES
+} from "./ai.js";
 import { type AccessTokenClaims, extractBearerToken, signAccessToken, verifyAccessToken } from "./jwt.js";
 import { buildR2ObjectKey, PRESIGN_EXPIRY_SECONDS, type R2Presigner } from "./media.js";
 import type { SocialServiceClient } from "./social-client.js";
@@ -29,6 +35,7 @@ export interface ApiGatewayDeps {
   redis: Redis;
   socialClient: SocialServiceClient;
   r2Presigner: R2Presigner;
+  aiService?: GatewayAiService;
   jwtSecret: string;
   corsOrigin?: string | boolean;
   isProduction?: boolean;
@@ -43,6 +50,7 @@ declare module "fastify" {
 export function buildApiGatewayApp(deps: ApiGatewayDeps): FastifyInstance {
   const app = Fastify({ logger: false });
   const isProd = deps.isProduction ?? process.env.NODE_ENV === "production";
+  const aiService = deps.aiService ?? createConfiguredGatewayAiService();
 
   app.register(cookie);
   app.register(cors, {
@@ -385,6 +393,95 @@ export function buildApiGatewayApp(deps: ApiGatewayDeps): FastifyInstance {
         30 * 24 * 60 * 60
       );
       return reply.code(200).send({ saved: true });
+    }
+  );
+
+  // 6. AI Semantic Search & Unread Thread Catch-Up
+  app.post("/v1/search/semantic", { preHandler: requireAuth }, async (request, reply) => {
+    const parsed = SemanticSearchRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "INVALID_INPUT", details: parsed.error.flatten() });
+    }
+
+    const queryEmbedding = await aiService.embedQuery(parsed.data.query);
+    const hits = await searchSemanticEmbeddings(deps.prisma, {
+      userId: request.authUser!.userId,
+      queryEmbedding,
+      ...(parsed.data.conversationId ? { conversationId: parsed.data.conversationId } : {}),
+      limit: parsed.data.limit
+    });
+
+    return reply.code(200).send({
+      results: hits.map((h) => ({
+        ...h,
+        createdAt: h.createdAt.toISOString()
+      }))
+    });
+  });
+
+  app.post(
+    "/v1/conversations/:id/catchup",
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      if (!UuidSchema.safeParse(id).success) {
+        return reply.code(400).send({ error: "INVALID_CONVERSATION_ID" });
+      }
+
+      const participant = await deps.prisma.conversationParticipant.findUnique({
+        where: {
+          conversationId_userId: {
+            conversationId: id,
+            userId: request.authUser!.userId
+          }
+        },
+        select: { lastReadMessageId: true }
+      });
+
+      if (!participant) {
+        return reply.code(403).send({ error: "FORBIDDEN_NOT_PARTICIPANT" });
+      }
+
+      const filter = {
+        convId: id,
+        ...(participant.lastReadMessageId
+          ? { _id: { $gt: participant.lastReadMessageId } }
+          : {})
+      };
+
+      const unreadDocs = await deps.messagesCol
+        .find(filter)
+        .sort({ _id: 1 })
+        .limit(MAX_CATCHUP_MESSAGES)
+        .toArray();
+
+      if (unreadDocs.length === 0) {
+        return reply.code(200).send({
+          unreadCount: 0,
+          summary: { keyDecisions: [], actionItems: [], mentions: [] }
+        });
+      }
+
+      const senderIds = Array.from(new Set(unreadDocs.map((d) => d.senderId)));
+      const users = await deps.prisma.user.findMany({
+        where: { id: { in: senderIds } },
+        select: { id: true, displayName: true }
+      });
+      const nameById = new Map(users.map((u) => [u.id, u.displayName]));
+
+      const transcriptMessages = unreadDocs
+        .filter((d) => Boolean(d.body?.trim()))
+        .map((d) => ({
+          senderName: nameById.get(d.senderId) ?? "Member",
+          body: d.body!.trim(),
+          createdAt: d.createdAt.toISOString()
+        }));
+
+      const summary = await aiService.summarizeThread(transcriptMessages);
+      return reply.code(200).send({
+        unreadCount: unreadDocs.length,
+        summary
+      });
     }
   );
 
