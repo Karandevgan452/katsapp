@@ -13,6 +13,7 @@
     "clean": "rm -rf *.tsbuildinfo"
   },
   "dependencies": {
+    "@katsapp/ai-cognition-worker": "workspace:*",
     "@katsapp/api-gateway": "workspace:*",
     "@katsapp/db-mongo": "workspace:*",
     "@katsapp/db-postgres": "workspace:*",

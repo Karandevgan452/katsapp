@@ -59,19 +59,19 @@ Legend:
 - `Link / Extend` Cross-service integrations, advanced features (AI, Stories, WebRTC), & E2E link tests
 - `Harden / Ops` Multi-stage Dockerfiles, Trivy/CI gates, Render IaC, & production smoke checks
 
-| Component | Phase 1: Foundation & Shared Packages | Phase 2: Identity, Social & Core Messaging | Phase 3: Local-First Client & Media | Phase 4: AI Cognition & Semantic Search | Phase 5: Stories & WebRTC Calling | Phase 6: Containerization, CI/CD & Hardening |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Repo & Test Harness** | **Core Dev** | **Maintain** | **Maintain** | **Maintain** | **Maintain** | **Harden / Ops** |
-| `@katsapp/shared-types` | **Core Dev** | **Link / Extend** (Auth/Chat DTOs) | **Link / Extend** (Media/Sync DTOs) | **Link / Extend** (AI/Search DTOs) | **Link / Extend** (Story/WebRTC DTOs) | **Harden / Ops** |
-| `@katsapp/db-postgres` | **Core Dev** | **Link / Extend** (Auth/RBAC queries) | **Maintain** | **Link / Extend** (`pgvector` HNSW queries) | **Maintain** | **Harden / Ops** (CD migrate gate) |
-| `@katsapp/db-mongo` | **Core Dev** | **Link / Extend** (`messages` upserts) | **Link / Extend** (delta sync queries) | **Link / Extend** (`aiMeta` updates) | **Link / Extend** (`stories` + TTL index) | **Harden / Ops** |
-| `@katsapp/event-bus` | **Core Dev** | **Link / Extend** (ingest & receipt streams) | **Maintain** | **Link / Extend** (`cg-ai` + `ai_enriched`) | **Maintain** | **Harden / Ops** |
-| `social-service` (`:4002`) | **Scaffold** (or Phase 2 start) | **Core Dev** (OTP, users, contacts, groups, RBAC) | **Link / Extend** (profile/avatar updates) | **Maintain** | **Maintain** | **Harden / Ops** |
-| `api-gateway` (`:4000`) | **Scaffold** (or Phase 2 start) | **Core Dev** (Auth proxy, JWT, R2 presign, delta sync) | **Link / Extend** (client CORS/cookies, media) | **Link / Extend** (`/v1/search/semantic`, `/catchup`) | **Link / Extend** (`/v1/stories/*`) | **Harden / Ops** |
-| `realtime-gateway` (`:4001`) | `—` | **Core Dev** (WS auth, `<25ms` ack, presence, typing) | **Link / Extend** (reconnect sync, delivery acks) | **Link / Extend** (`message:ai_enriched` push) | **Link / Extend** (WebRTC SDP/ICE signaling) | **Harden / Ops** |
-| `messaging-service` (Worker) | `—` | **Core Dev** (Mongo upsert, Postgres watermark, receipts, push) | **Link / Extend** (offline Web Push/FCM triggers) | **Maintain** | **Maintain** | **Harden / Ops** |
-| `web-client` (`:3000`) | `—` | **Scaffold** (Next.js shell + shared-types check) | **Core Dev** (Dexie.js, Zustand, WS client, R2 upload) | **Link / Extend** (AI chips, semantic search, catchup UI) | **Link / Extend** (24h Stories UI, WebRTC call UI) | **Harden / Ops** |
-| `ai-cognition-worker` (Worker) | `—` | `—` | `—` | **Core Dev** (3-gate pipeline, embeddings, actions) | **Maintain** | **Harden / Ops** |
+| Component | Phase 1: Foundation & Shared Packages | Phase 2: Identity, Social & Core Messaging | Phase 3: Local-First Client & Media | Phase 4: AI Cognition & Semantic Search | Phase 5: Stories & WebRTC Calling | Phase 6: Containerization, CI/CD & Hardening | Phase 7: `post-dev-gap-fill` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Repo & Test Harness** | **Core Dev** | **Maintain** | **Maintain** | **Maintain** | **Maintain** | **Harden / Ops** | **Link / Extend** (`pnpm dev`, `.env.example`, MinIO/Ollama dev compose) |
+| `@katsapp/shared-types` | **Core Dev** | **Link / Extend** (Auth/Chat DTOs) | **Link / Extend** (Media/Sync DTOs) | **Link / Extend** (AI/Search DTOs) | **Link / Extend** (Story/WebRTC DTOs) | **Harden / Ops** | **Maintain** |
+| `@katsapp/db-postgres` | **Core Dev** | **Link / Extend** (Auth/RBAC queries) | **Maintain** | **Link / Extend** (`pgvector` HNSW queries) | **Maintain** | **Harden / Ops** (CD migrate gate) | **Link / Extend** (auto-migrate on dev boot) |
+| `@katsapp/db-mongo` | **Core Dev** | **Link / Extend** (`messages` upserts) | **Link / Extend** (delta sync queries) | **Link / Extend** (`aiMeta` updates) | **Link / Extend** (`stories` + TTL index) | **Harden / Ops** | **Link / Extend** (reactions `$addToSet`/`$pull`) |
+| `@katsapp/event-bus` | **Core Dev** | **Link / Extend** (ingest & receipt streams) | **Maintain** | **Link / Extend** (`cg-ai` + `ai_enriched`) | **Maintain** | **Harden / Ops** | **Maintain** |
+| `social-service` (`:4002`) | **Scaffold** (or Phase 2 start) | **Core Dev** (OTP, users, contacts, groups, RBAC) | **Link / Extend** (profile/avatar updates) | **Maintain** | **Maintain** | **Harden / Ops** | **Link / Extend** (dev `.env` load, profile avatar UI sync) |
+| `api-gateway` (`:4000`) | **Scaffold** (or Phase 2 start) | **Core Dev** (Auth proxy, JWT, R2 presign, delta sync) | **Link / Extend** (client CORS/cookies, media) | **Link / Extend** (`/v1/search/semantic`, `/catchup`) | **Link / Extend** (`/v1/stories/*`) | **Harden / Ops** | **Link / Extend** (`R2_ENDPOINT` / MinIO, `GET /v1/media/url`, reactions) |
+| `realtime-gateway` (`:4001`) | `—` | **Core Dev** (WS auth, `<25ms` ack, presence, typing) | **Link / Extend** (reconnect sync, delivery acks) | **Link / Extend** (`message:ai_enriched` push) | **Link / Extend** (WebRTC SDP/ICE signaling) | **Harden / Ops** | **Link / Extend** (live presence broadcast, reaction events) |
+| `messaging-service` (Worker) | `—` | **Core Dev** (Mongo upsert, Postgres watermark, receipts, push) | **Link / Extend** (offline Web Push/FCM triggers) | **Maintain** | **Maintain** | **Harden / Ops** | **Link / Extend** (`web-push` VAPID delivery using Redis `push:sub:*`) |
+| `web-client` (`:3000`) | `—` | **Scaffold** (Next.js shell + shared-types check) | **Core Dev** (Dexie.js, Zustand, WS client, R2 upload) | **Link / Extend** (AI chips, semantic search, catchup UI) | **Link / Extend** (24h Stories UI, WebRTC call UI) | **Harden / Ops** | **Link / Extend** (`<img>`/audio/file preview, reactions, profile modal, virtual scroll) |
+| `ai-cognition-worker` (Worker) | `—` | `—` | `—` | **Core Dev** (3-gate pipeline, embeddings, actions) | **Maintain** | **Harden / Ops** | **Link / Extend** (Ollama local LLM + 768-dim `nomic-embed-text` adapter) |
 
 ---
 
@@ -225,29 +225,29 @@ Legend:
 - `@katsapp/db-postgres` (`pgvector` similarity queries) & `@katsapp/db-mongo` (`aiMeta` updates)
 
 #### Implementation Tasks
-- [ ] **`ai-cognition-worker` (`apps/ai-cognition-worker`):**
-  - [ ] Consumer group `cg-ai` on `stream:messages:ingest` respecting user `ai_features_enabled` preference.
-  - [ ] **Gate 1 — Heuristic Filter:** Skip trivial messages (`< 4` words, emoji-only, acks like `"ok"`, `"thanks"`, `"lol"`), mark MongoDB `aiMeta.status = "SKIPPED"`, zero LLM/embedding cost.
-  - [ ] **Gate 2 — Semantic Memory Indexing:** Generate 768-dim embeddings via Vercel AI SDK provider interface and upsert into Neon `message_embeddings` (`pgvector`).
-  - [ ] **Gate 3 — Structured Intent & Action Extraction:** Strict Zod-validated JSON output (`EVENT`, `TASK`, `QUESTION`, `CALENDAR_EVENT` payload), `$set` MongoDB `aiMeta` (`status: "ENRICHED"`), and publish `message:ai_enriched` to Redis Pub/Sub.
-- [ ] **`api-gateway` AI Endpoints:**
-  - [ ] `POST /v1/search/semantic`: Embed query (768-dim) -> query Neon `message_embeddings` joined with `conversation_participants` (`user_id = req.user.id`) ordered by `embedding <=> $queryVector`.
-  - [ ] `POST /v1/conversations/:id/catchup`: Verify `conversation_participants` membership, read `last_read_message_id`, fetch up to 150 unread messages from MongoDB, synthesize `{ keyDecisions, actionItems, mentions }` via LLM router.
-- [ ] **`realtime-gateway` & `web-client` AI Integration:**
-  - [ ] Relay `message:ai_enriched` events over Pub/Sub to conversation participants.
-  - [ ] Render one-tap AI action chips on enriched messages, Semantic Search UI, and Unread Thread Catch-Up panel (`> 20` unread messages).
+- [x] **`ai-cognition-worker` (`apps/ai-cognition-worker`):**
+  - [x] Consumer group `cg-ai` on `stream:messages:ingest` respecting user `ai_features_enabled` preference.
+  - [x] **Gate 1 — Heuristic Filter:** Skip trivial messages (`< 4` words, emoji-only, acks like `"ok"`, `"thanks"`, `"lol"`), mark MongoDB `aiMeta.status = "SKIPPED"`, zero LLM/embedding cost.
+  - [x] **Gate 2 — Semantic Memory Indexing:** Generate 768-dim embeddings via Vercel AI SDK provider interface and upsert into Neon `message_embeddings` (`pgvector`).
+  - [x] **Gate 3 — Structured Intent & Action Extraction:** Strict Zod-validated JSON output (`EVENT`, `TASK`, `QUESTION`, `CALENDAR_EVENT` payload), `$set` MongoDB `aiMeta` (`status: "ENRICHED"`), and publish `message:ai_enriched` to Redis Pub/Sub.
+- [x] **`api-gateway` AI Endpoints:**
+  - [x] `POST /v1/search/semantic`: Embed query (768-dim) -> query Neon `message_embeddings` joined with `conversation_participants` (`user_id = req.user.id`) ordered by `embedding <=> $queryVector`.
+  - [x] `POST /v1/conversations/:id/catchup`: Verify `conversation_participants` membership, read `last_read_message_id`, fetch up to 150 unread messages from MongoDB, synthesize `{ keyDecisions, actionItems, mentions }` via LLM router.
+- [x] **`realtime-gateway` & `web-client` AI Integration:**
+  - [x] Relay `message:ai_enriched` events over Pub/Sub to conversation participants.
+  - [x] Render one-tap AI action chips on enriched messages, Semantic Search UI, and Unread Thread Catch-Up panel.
 
 #### Testing & Link Verification (Phase 4)
-- [ ] **Unit Tests (`*.spec.ts`):**
-  - `ai-cognition-worker`: Heuristic filter edge cases (`"ok"`, emojis, 3-word vs 4-word substantive text, multilingual text); strict Zod schema validation & malformed LLM output fallback; embedding vector dimension (`768`) guard.
-  - `api-gateway`: Catch-up prompt builder & 150-message cap; semantic search request/response DTO validation.
-  - `web-client`: AI action chip rendering, Semantic Search results view, Catch-Up summary drawer tests.
-- [ ] **Integration & Link Tests (`*.int.spec.ts` / `*.e2e.spec.ts`):**
+- [x] **Unit Tests (`*.spec.ts`):**
+  - `ai-cognition-worker`: Heuristic filter edge cases (`"ok"`, emojis, 3-word vs 4-word substantive text, non-text); strict Zod schema validation & malformed LLM output fallback; embedding vector dimension (`768`) guard.
+  - `api-gateway`: Catch-up prompt builder & 150-message cap; semantic search & fallback summarizer validation.
+  - `web-client`: AI action chip rendering & click, Semantic Search modal, Catch-Up summary panel, Dexie & Zustand `handleAiEnriched` tests.
+- [x] **Integration & Link Tests (`*.int.spec.ts` / `*.e2e.spec.ts`):**
   - **Heuristic Skip Test:** Send `"ok"` -> verify `aiMeta.status === "SKIPPED"` in MongoDB and 0 mocked LLM/embedding calls.
-  - **Enrichment Roundtrip Test:** Send `"Team sync tomorrow at 10 AM"` (deterministic mocked LLM + embedding) -> verify MongoDB `aiMeta.intent === "EVENT"`, Neon `message_embeddings` row inserted, and `message:ai_enriched` received on client WebSocket.
+  - **Enrichment Roundtrip Test:** Send `"Team sync tomorrow at 10 AM"` (deterministic mocked LLM + embedding) -> verify MongoDB `aiMeta.intent === "EVENT"`, Neon `message_embeddings` row inserted, and `message:ai_enriched` received on client WebSocket & Dexie store.
   - **Authorization Isolation Test:** User A calls `POST /v1/search/semantic` -> verify HNSW results **never** return messages from conversations User A is not a member of.
-  - **Unread Catch-Up Test:** Seed 30 unread messages in MongoDB -> call `POST /v1/conversations/:id/catchup` -> verify structured JSON summary (`keyDecisions`, `actionItems`, `mentions`).
-- [ ] **Exit Gate:** All AI unit, `pgvector` integration, and end-to-end enrichment/authorization tests pass.
+  - **Unread Catch-Up Test:** Seed 30 unread messages in MongoDB -> call `POST /v1/conversations/:id/catchup` -> verify structured JSON summary (`keyDecisions`, `actionItems`, `mentions`) and `403` for non-members.
+- [x] **Exit Gate:** All AI unit, `pgvector` integration, and end-to-end enrichment/authorization tests pass.
 
 ---
 
@@ -299,6 +299,54 @@ Legend:
 
 ---
 
+### Phase 7 — `post-dev-gap-fill` (Full Local Parity, Media Rendering & UX Gap Closure)
+**Goal:** Close every practical runtime, developer-ergonomics, and UX gap discovered across Phases 1–6 so the entire Katsapp stack runs and behaves end-to-end on `localhost` with zero paid cloud dependencies, while remaining production-ready for Neon/Mongo Atlas/Upstash/R2/Render.
+
+#### Gaps Targeted in `post-dev-gap-fill`
+1. **One-Command Local Dev Boot & `.env` Management:**
+   - Currently no root `pnpm dev`, `.env.example`, or `.env` loader in backend `src/index.ts` entrypoints (`DATABASE_URL`, `MONGO_URI`, `REDIS_URL`, `JWT_SECRET`), and no automatic `prisma migrate deploy` on dev startup.
+2. **Local S3/R2 Storage Parity & Media Rendering (`api-gateway` + `web-client`):**
+   - [media.ts](apps/api-gateway/src/media.ts) currently hardcodes `https://${accountId}.r2.cloudflarestorage.com` (blocking local uploads without an R2 account), and [MessageThread.tsx](apps/web-client/src/components/MessageThread.tsx) renders a text badge (`Attachment: image/webp (X KB)`) instead of `<img>` / `<audio>` / `<video>` / file download links via signed `GET` URLs.
+3. **Zero-Cost Local AI Provider Parity (`ai-cognition-worker` + `api-gateway`):**
+   - Support **Ollama** (local LLM + 768-dim `nomic-embed-text`) alongside free-tier cloud keys (Gemini/OpenAI) and deterministic fallback so semantic search, action chips, and thread catch-up run 100% locally.
+4. **Web Push Delivery Wiring (`messaging-service`):**
+   - Replace non-prod stdout stub in `defaultPushNotifier` with real `web-push` VAPID dispatch reading subscriptions stored by `api-gateway` (`push:sub:{userId}` in Redis).
+5. **Remaining UX Polish & Interactive Completeness (`web-client` + Backend):**
+   - Interactive emoji reactions (`message:reaction` WS event + MongoDB `reactions` `$addToSet`/`$pull`), profile edit drawer (display name, bio, avatar upload), online/last-seen presence indicator in `MessageThread` header, and virtualized message list rendering for long threads.
+6. **Clean-Room Local Browser Verification:**
+   - Start entire stack via `pnpm dev` and verify real multi-tab flows at `http://localhost:3000` (OTP login from console, 1:1 & group chats, image upload & preview, AI chips/search/catch-up, 24h stories, WebRTC audio/video call).
+
+#### Implementation Tasks
+- [ ] **Local Dev Stack & Env Configuration:**
+  - [ ] Add `.env.example` with local defaults for Postgres, MongoDB, Redis, MinIO, JWT, VAPID, and Ollama/Gemini.
+  - [ ] Add `docker-compose.dev.yml` (Postgres `pgvector:pg16`, MongoDB 7, Redis 7, and **MinIO** S3-compatible object store with auto-created bucket `katsapp-media`).
+  - [ ] Load `.env` cleanly in all backend services and add root `pnpm dev` (`db:dev:up` + `prisma migrate deploy` + `turbo run dev --parallel`).
+- [ ] **Media Endpoint Override & In-App Preview (`api-gateway` + `web-client`):**
+  - [ ] Add optional `R2_ENDPOINT` / `R2_FORCE_PATH_STYLE` support in `createR2Presigner` (`apps/api-gateway/src/media.ts`) so MinIO works locally with zero code changes for Cloudflare R2 in production.
+  - [ ] Add authenticated `GET /v1/media/url?key=...` endpoint generating short-lived signed `GET` URLs (`GetObjectCommand`) with conversation/story access checks.
+  - [ ] Render inline image previews (`<img>`), audio/video players, and document download links in `MessageThread.tsx` and `Stories`.
+- [ ] **Local AI & Web Push Parity:**
+  - [ ] Add Ollama provider option (`AI_PROVIDER=ollama`, `OLLAMA_BASE_URL`, `nomic-embed-text` 768-dim) in `ai-cognition-worker` & `api-gateway`.
+  - [ ] Wire `web-push` in `messaging-service` (`cg-notifications`) reading `push:sub:{userId}` from Redis when `VAPID_PUBLIC_KEY` & `VAPID_PRIVATE_KEY` are configured.
+- [ ] **UX Completeness (`web-client` + `realtime-gateway` + `messaging-service`):**
+  - [ ] Emoji reaction toggle (`message:reaction` WS event + MongoDB update + UI reaction pills).
+  - [ ] User profile edit modal (`PATCH /v1/users/me` + avatar R2 upload).
+  - [ ] Online/last-seen presence subscription & badge in `MessageThread` header + virtualized message scrolling.
+
+#### Testing & Verification (`post-dev-gap-fill`)
+- [ ] **Unit Tests (`*.spec.ts`):**
+  - `api-gateway`: `R2_ENDPOINT` path-style config + signed `GET` URL builder tests.
+  - `messaging-service`: `web-push` VAPID notifier payload formatting & invalid-subscription cleanup (`410 Gone` handling).
+  - `ai-cognition-worker`: Ollama embedding/chat adapter response parsing & 768-dim validation.
+  - `web-client`: Media `<img>`/audio/file preview rendering, reaction pill toggle, and profile edit form tests.
+- [ ] **Integration & E2E Tests (`*.int.spec.ts` / `*.e2e.spec.ts`):**
+  - End-to-end MinIO / S3 `PUT` -> `GET /v1/media/url` -> download byte-equality test.
+  - Reaction broadcast & MongoDB persistence link test.
+  - Full `pnpm test:all` + local `pnpm dev` smoke boot verification across all 6 services (`:3000`, `:4000`, `:4001`, `:4002`, and both workers).
+- [ ] **Exit Gate:** `pnpm test:all` passes 100%, and every feature in Katsapp works interactively on `http://localhost:3000`.
+
+---
+
 ## 5. Progress Summary Tracker
 
 | Phase | Description | Status | Exit Gate Command |
@@ -306,6 +354,7 @@ Legend:
 | **Phase 1** | Monorepo, Test Harness & 4 Shared Packages | `Completed` | `pnpm test:unit && pnpm test:integration` |
 | **Phase 2** | `social-service`, `api-gateway`, `realtime-gateway`, `messaging-service` + `web-client` scaffold | `Completed` | `pnpm test:all` |
 | **Phase 3** | `web-client` Local-First (Dexie.js, Zustand, WS, R2 Media) | `Completed` | `pnpm test:all` |
-| **Phase 4** | `ai-cognition-worker` + Semantic Search & Thread Catch-Up | `Not Started` | `pnpm test:all` |
+| **Phase 4** | `ai-cognition-worker` + Semantic Search & Thread Catch-Up | `Completed` | `pnpm test:all` |
 | **Phase 5** | 24h TTL Stories & WebRTC Calling Signaling | `Not Started` | `pnpm test:all` |
 | **Phase 6** | Multi-Stage Docker, Render IaC & Modular CI/CD | `Not Started` | `pnpm test:all` + Docker smoke tests |
+| **Phase 7 (`post-dev-gap-fill`)** | Local Full-Stack Parity (`pnpm dev`, MinIO, Media Previews, Ollama, `web-push`, UX polish) | `Not Started` | `pnpm test:all` + local browser verification |

@@ -1,4 +1,4 @@
-import type { MediaAttachment, MessageContentType, ReplyPreview, WsMessageAckPayload, WsMessageNewPayload } from "@katsapp/shared-types";
+import type { MediaAttachment, MessageContentType, ReplyPreview, SemanticSearchResponse, ThreadCatchupResponse, WsMessageAckPayload, WsMessageAiEnrichedPayload, WsMessageNewPayload } from "@katsapp/shared-types";
 import type { KatsappApiClient } from "../lib/api/client.js";
 import type { KatsappLocalDb, LocalContact, LocalConversation, LocalMessage } from "../lib/db/schema.js";
 import { RealtimeClient } from "../lib/realtime/socket.js";
@@ -12,6 +12,7 @@ export interface ChatState {
     isConnected: boolean;
     isSyncing: boolean;
     replyDraft: ReplyPreview | null;
+    catchupByConv: Record<string, ThreadCatchupResponse | undefined>;
     initializeLocal: (userId: string) => Promise<void>;
     connectRealtime: (userId: string, accessToken: string) => void;
     disconnectRealtime: () => void;
@@ -39,6 +40,10 @@ export interface ChatState {
         userId: string;
         isTyping: boolean;
     }) => void;
+    handleAiEnriched: (payload: WsMessageAiEnrichedPayload) => Promise<void>;
+    searchSemantic: (query: string, conversationId?: string) => Promise<SemanticSearchResponse>;
+    requestThreadCatchup: (conversationId: string) => Promise<ThreadCatchupResponse>;
+    clearCatchup: (conversationId: string) => void;
     startDirectChatByLookup: (phoneOrEmail: string) => Promise<LocalConversation>;
     createGroupChat: (title: string, memberEmailsOrPhones: string[]) => Promise<LocalConversation>;
     toggleMuteConversation: (conversationId: string, isMuted: boolean) => Promise<void>;

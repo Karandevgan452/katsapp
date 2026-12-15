@@ -12,7 +12,12 @@ import {
   type MongoHandle,
   upsertMessageIdempotent
 } from "@katsapp/db-mongo";
-import { createPostgresClient, type PrismaClient } from "@katsapp/db-postgres";
+import {
+  createPostgresClient,
+  EMBEDDING_DIMENSIONS,
+  type PrismaClient,
+  upsertMessageEmbedding
+} from "@katsapp/db-postgres";
 import { createRedisClient } from "@katsapp/event-bus";
 import { generateUuidV7, MAX_MEDIA_SIZE_BYTES } from "@katsapp/shared-types";
 import { buildApiGatewayApp } from "../app.js";
@@ -219,5 +224,127 @@ describe("@katsapp/api-gateway integration", () => {
       });
     expect(pushRes.status).toBe(200);
     expect(await redis.get(`push:sub:${alice.id}`)).toContain("https://push.example.com/sub/1");
+  });
+
+  it("enforces authorization isolation in semantic search and summarizes unread thread catch-up", async () => {
+    const api = supertest(app.server);
+    const alice = await prisma.user.create({
+      data: { phoneOrEmail: "alice@search.dev", displayName: "Alice" }
+    });
+    const bob = await prisma.user.create({
+      data: { phoneOrEmail: "bob@search.dev", displayName: "Bob" }
+    });
+    const charlie = await prisma.user.create({
+      data: { phoneOrEmail: "charlie@search.dev", displayName: "Charlie" }
+    });
+
+    const sharedConv = await prisma.conversation.create({
+      data: {
+        type: "GROUP",
+        title: "Shared Ops",
+        participants: {
+          create: [
+            { userId: alice.id, role: "ADMIN" },
+            { userId: bob.id, role: "MEMBER" }
+          ]
+        }
+      }
+    });
+
+    const bobPrivateConv = await prisma.conversation.create({
+      data: {
+        type: "GROUP",
+        title: "Bob Private",
+        participants: { create: [{ userId: bob.id, role: "ADMIN" }] }
+      }
+    });
+
+    const sharedMsgId = generateUuidV7(1_700_000_000_000);
+    const privateMsgId = generateUuidV7(1_700_000_001_000);
+    const sharedVec = new Array<number>(EMBEDDING_DIMENSIONS).fill(0);
+    // Align with deterministic fallback vector for "wifi"
+    const vec = await (await import("../ai.js"))
+      .createConfiguredGatewayAiService()
+      .embedQuery("wifi password");
+
+    await upsertMessageEmbedding(prisma, {
+      messageId: sharedMsgId,
+      conversationId: sharedConv.id,
+      senderId: bob.id,
+      snippet: "wifi password is emerald-2026",
+      embedding: vec,
+      createdAt: new Date("2026-12-14T10:00:00Z")
+    });
+    await upsertMessageEmbedding(prisma, {
+      messageId: privateMsgId,
+      conversationId: bobPrivateConv.id,
+      senderId: bob.id,
+      snippet: "Bob private wifi password",
+      embedding: sharedVec.map((_, i) => vec[i] ?? 0),
+      createdAt: new Date("2026-12-14T10:01:00Z")
+    });
+
+    const aliceToken = await signAccessToken(
+      { userId: alice.id, phoneOrEmail: alice.phoneOrEmail },
+      JWT_SECRET
+    );
+    const charlieToken = await signAccessToken(
+      { userId: charlie.id, phoneOrEmail: charlie.phoneOrEmail },
+      JWT_SECRET
+    );
+
+    const searchRes = await api
+      .post("/v1/search/semantic")
+      .set("Authorization", `Bearer ${aliceToken}`)
+      .send({ query: "wifi password", limit: 10 });
+    expect(searchRes.status).toBe(200);
+    expect(searchRes.body.results).toHaveLength(1);
+    expect(searchRes.body.results[0].messageId).toBe(sharedMsgId);
+
+    // Seed 30 unread messages in sharedConv for Alice
+    const readWatermark = generateUuidV7(1_700_000_005_000);
+    await prisma.conversationParticipant.update({
+      where: { conversationId_userId: { conversationId: sharedConv.id, userId: alice.id } },
+      data: { lastReadMessageId: readWatermark }
+    });
+
+    for (let i = 1; i <= 30; i += 1) {
+      await upsertMessageIdempotent(mongo.messages, {
+        _id: generateUuidV7(1_700_000_005_000 + i * 1000),
+        convId: sharedConv.id,
+        senderId: bob.id,
+        type: "TEXT",
+        body:
+          i === 1
+            ? "We decided to ship v1 tomorrow @alice"
+            : i === 2
+              ? "Please review the deployment checklist"
+              : `Update ${i}`,
+        replyTo: null,
+        media: null,
+        reactions: [],
+        receipts: { deliveredTo: [], readBy: [] },
+        aiMeta: { status: "PENDING", intent: null, actions: [] },
+        isDeleted: false,
+        createdAt: new Date()
+      });
+    }
+
+    const catchupRes = await api
+      .post(`/v1/conversations/${sharedConv.id}/catchup`)
+      .set("Authorization", `Bearer ${aliceToken}`)
+      .send({});
+    expect(catchupRes.status).toBe(200);
+    expect(catchupRes.body.unreadCount).toBe(30);
+    expect(catchupRes.body.summary.keyDecisions.length).toBeGreaterThanOrEqual(1);
+    expect(catchupRes.body.summary.actionItems.length).toBeGreaterThanOrEqual(1);
+    expect(catchupRes.body.summary.mentions).toContain("@alice");
+
+    // Non-member Charlie is rejected with 403
+    const forbiddenCatchup = await api
+      .post(`/v1/conversations/${sharedConv.id}/catchup`)
+      .set("Authorization", `Bearer ${charlieToken}`)
+      .send({});
+    expect(forbiddenCatchup.status).toBe(403);
   });
 });

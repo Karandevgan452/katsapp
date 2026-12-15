@@ -1,4 +1,5 @@
 import {
+  type AiMeta,
   compareUuidV7,
   generateUuidV7,
   type MediaAttachment,
@@ -325,4 +326,15 @@ export async function clearConversationUnread(
   conversationId: string
 ): Promise<void> {
   await db.conversations.update(conversationId, { unreadCount: 0 });
+}
+
+export async function applyMessageAiEnriched(
+  db: KatsappLocalDb,
+  messageId: string,
+  aiMeta: AiMeta
+): Promise<void> {
+  const existing = await db.messages.get(messageId);
+  if (existing) {
+    await db.messages.update(messageId, { aiMeta });
+  }
 }

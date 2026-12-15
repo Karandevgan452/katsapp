@@ -1,4 +1,4 @@
-import type { AuthUser, PresignMediaRequest, PresignMediaResponse } from "@katsapp/shared-types";
+import type { AuthUser, PresignMediaRequest, PresignMediaResponse, SemanticSearchRequest, SemanticSearchResponse, ThreadCatchupResponse } from "@katsapp/shared-types";
 import type { ServerMessageRecord } from "../db/repositories.js";
 export interface ApiClientOptions {
     baseUrl?: string;
@@ -107,5 +107,7 @@ export declare class KatsappApiClient {
             auth: string;
         };
     }): Promise<void>;
+    semanticSearch(req: SemanticSearchRequest): Promise<SemanticSearchResponse>;
+    catchupConversation(conversationId: string): Promise<ThreadCatchupResponse>;
 }
 //# sourceMappingURL=client.d.ts.map

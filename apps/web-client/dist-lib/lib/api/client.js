@@ -174,5 +174,17 @@ export class KatsappApiClient {
             body: JSON.stringify(subscription)
         });
     }
+    async semanticSearch(req) {
+        return this.request("/v1/search/semantic", {
+            method: "POST",
+            body: JSON.stringify(req)
+        });
+    }
+    async catchupConversation(conversationId) {
+        return this.request(`/v1/conversations/${encodeURIComponent(conversationId)}/catchup`, {
+            method: "POST",
+            body: JSON.stringify({})
+        });
+    }
 }
 //# sourceMappingURL=client.js.map

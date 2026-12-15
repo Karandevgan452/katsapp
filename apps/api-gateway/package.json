@@ -21,6 +21,8 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
+    "@ai-sdk/google": "^1.2.1",
+    "@ai-sdk/openai": "^1.3.0",
     "@aws-sdk/client-s3": "^3.782.0",
     "@aws-sdk/s3-request-presigner": "^3.782.0",
     "@fastify/cookie": "^11.0.2",
@@ -29,6 +31,7 @@
     "@katsapp/db-postgres": "workspace:*",
     "@katsapp/event-bus": "workspace:*",
     "@katsapp/shared-types": "workspace:*",
+    "ai": "^4.3.1",
     "fastify": "^5.2.1",
     "ioredis": "^5.6.0",
     "jose": "^6.0.11",

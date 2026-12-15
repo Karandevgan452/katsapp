@@ -225,4 +225,10 @@ export async function getPendingOutbox(db) {
 export async function clearConversationUnread(db, conversationId) {
     await db.conversations.update(conversationId, { unreadCount: 0 });
 }
+export async function applyMessageAiEnriched(db, messageId, aiMeta) {
+    const existing = await db.messages.get(messageId);
+    if (existing) {
+        await db.messages.update(messageId, { aiMeta });
+    }
+}
 //# sourceMappingURL=repositories.js.map

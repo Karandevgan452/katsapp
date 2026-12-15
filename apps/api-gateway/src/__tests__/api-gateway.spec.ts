@@ -1,4 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { EMBEDDING_DIMENSIONS } from "@katsapp/db-postgres";
+import {
+  buildCatchupTranscript,
+  createConfiguredGatewayAiService,
+  MAX_CATCHUP_MESSAGES
+} from "../ai.js";
 import { extractBearerToken, signAccessToken, verifyAccessToken } from "../jwt.js";
 import { buildR2ObjectKey, sanitizeFileName } from "../media.js";
 
@@ -27,5 +33,24 @@ describe("@katsapp/api-gateway unit", () => {
     expect(sanitizeFileName("../../etc/passwd?.png")).toBe("passwd_.png");
     const key = buildR2ObjectKey("CHAT", "user-123", "my photo!.webp");
     expect(key).toMatch(/^chat\/user-123\/[0-9a-f-]+-my_photo_.webp$/);
+  });
+
+  it("caps catchup transcripts at 150 messages and provides deterministic fallback AI service", async () => {
+    const msgs = Array.from({ length: 180 }, (_, idx) => ({
+      senderName: "Alice",
+      body: idx === 0 ? "We decided to deploy with @bob tomorrow" : `Message ${idx}`,
+      createdAt: "2026-12-14T10:00:00Z"
+    }));
+
+    const transcript = buildCatchupTranscript(msgs);
+    expect(transcript.split("\n")).toHaveLength(MAX_CATCHUP_MESSAGES);
+
+    const fallbackAi = createConfiguredGatewayAiService();
+    const vec = await fallbackAi.embedQuery("wifi password");
+    expect(vec).toHaveLength(EMBEDDING_DIMENSIONS);
+
+    const summary = await fallbackAi.summarizeThread(msgs.slice(0, 3));
+    expect(summary.keyDecisions.length).toBeGreaterThanOrEqual(1);
+    expect(summary.mentions).toContain("@bob");
   });
 });

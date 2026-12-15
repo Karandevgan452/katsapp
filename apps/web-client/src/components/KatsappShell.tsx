@@ -10,6 +10,7 @@ import { ChatSidebar } from "./ChatSidebar.js";
 import { MessageThread } from "./MessageThread.js";
 import { NewChatModal } from "./NewChatModal.js";
 import { OtpLoginView } from "./OtpLoginView.js";
+import { SemanticSearchModal } from "./SemanticSearchModal.js";
 
 export function KatsappShell() {
   const user = useAuthStore((s) => s.user);
@@ -29,6 +30,7 @@ export function KatsappShell() {
   const typingByConv = useChatStore((s) => s.typingByConv);
   const isConnected = useChatStore((s) => s.isConnected);
   const replyDraft = useChatStore((s) => s.replyDraft);
+  const catchupByConv = useChatStore((s) => s.catchupByConv);
   const initializeLocal = useChatStore((s) => s.initializeLocal);
   const connectRealtime = useChatStore((s) => s.connectRealtime);
   const disconnectRealtime = useChatStore((s) => s.disconnectRealtime);
@@ -40,8 +42,12 @@ export function KatsappShell() {
   const toggleMuteConversation = useChatStore((s) => s.toggleMuteConversation);
   const toggleBlockUser = useChatStore((s) => s.toggleBlockUser);
   const sendTyping = useChatStore((s) => s.sendTyping);
+  const searchSemantic = useChatStore((s) => s.searchSemantic);
+  const requestThreadCatchup = useChatStore((s) => s.requestThreadCatchup);
+  const clearCatchup = useChatStore((s) => s.clearCatchup);
 
   const [newChatOpen, setNewChatOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
 
   useEffect(() => {
     void bootstrapSession();
@@ -94,6 +100,7 @@ export function KatsappShell() {
         isConnected={isConnected}
         onSelectConversation={(id) => void selectConversation(id)}
         onOpenNewChat={() => setNewChatOpen(true)}
+        onOpenSemanticSearch={() => setSearchOpen(true)}
         onLogout={() => void logout()}
       />
 
@@ -104,6 +111,7 @@ export function KatsappShell() {
         typingUserIds={activeTyping}
         isPeerBlocked={isPeerBlocked}
         replyDraft={replyDraft}
+        catchup={activeConversationId ? catchupByConv[activeConversationId] : undefined}
         onSetReplyDraft={setReplyDraft}
         onSendMessage={async (bodyText, media) => {
           if (!activeConversationId) return;
@@ -131,6 +139,16 @@ export function KatsappShell() {
             : Promise.resolve()
         }
         onToggleBlock={(targetId, block) => toggleBlockUser(targetId, block)}
+        onRequestCatchup={
+          activeConversationId
+            ? async () => {
+                await requestThreadCatchup(activeConversationId);
+              }
+            : undefined
+        }
+        onClearCatchup={
+          activeConversationId ? () => clearCatchup(activeConversationId) : undefined
+        }
       />
 
       <NewChatModal
@@ -142,6 +160,13 @@ export function KatsappShell() {
         onCreateGroup={async (title, members) => {
           await createGroupChat(title, members);
         }}
+      />
+
+      <SemanticSearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onSearch={(q) => searchSemantic(q)}
+        onSelectConversation={(id) => void selectConversation(id)}
       />
     </div>
   );

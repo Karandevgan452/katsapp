@@ -5,18 +5,22 @@ import {
   Ban,
   Bell,
   BellOff,
+  CalendarPlus,
   Check,
   CheckCheck,
+  CheckSquare,
   Clock,
   Paperclip,
   Reply,
   Send,
   ShieldCheck,
+  Sparkles,
   X
 } from "lucide-react";
-import type { MediaAttachment, ReplyPreview } from "@katsapp/shared-types";
+import type { MediaAttachment, ReplyPreview, ThreadCatchupResponse } from "@katsapp/shared-types";
 import type { LocalConversation, LocalMessage, LocalMessageStatus } from "../lib/db/schema.js";
 import { getConversationDisplayTitle } from "./ChatSidebar.js";
+import { ThreadCatchupPanel } from "./ThreadCatchupPanel.js";
 
 export interface MessageThreadProps {
   currentUserId: string;
@@ -25,12 +29,15 @@ export interface MessageThreadProps {
   typingUserIds: string[];
   isPeerBlocked: boolean;
   replyDraft: ReplyPreview | null;
+  catchup?: ThreadCatchupResponse;
   onSetReplyDraft: (reply: ReplyPreview | null) => void;
   onSendMessage: (bodyText: string | null, media?: MediaAttachment | null) => Promise<void>;
   onUploadFile: (file: File) => Promise<MediaAttachment>;
   onTypingChange: (isTyping: boolean) => void;
   onToggleMute: (isMuted: boolean) => Promise<void>;
   onToggleBlock: (targetUserId: string, block: boolean) => Promise<void>;
+  onRequestCatchup?: () => Promise<void>;
+  onClearCatchup?: () => void;
 }
 
 export function MessageStatusTicks({ status }: { status: LocalMessageStatus }) {
@@ -56,16 +63,21 @@ export function MessageThread({
   typingUserIds,
   isPeerBlocked,
   replyDraft,
+  catchup,
   onSetReplyDraft,
   onSendMessage,
   onUploadFile,
   onTypingChange,
   onToggleMute,
-  onToggleBlock
+  onToggleBlock,
+  onRequestCatchup,
+  onClearCatchup
 }: MessageThreadProps) {
   const [text, setText] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [catchingUp, setCatchingUp] = useState(false);
+  const [acceptedChips, setAcceptedChips] = useState<Record<string, boolean>>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!conversation) {
@@ -135,6 +147,24 @@ export function MessageThread({
         </div>
 
         <div className="flex items-center gap-2">
+          {onRequestCatchup && (
+            <button
+              type="button"
+              disabled={catchingUp}
+              onClick={async () => {
+                setCatchingUp(true);
+                try {
+                  await onRequestCatchup();
+                } finally {
+                  setCatchingUp(false);
+                }
+              }}
+              className="rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 text-xs font-medium text-emerald-800 flex items-center gap-1.5 transition disabled:opacity-50"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
+              {catchingUp ? "Summarizing..." : "Catch Up AI"}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void onToggleMute(!conversation.isMuted)}
@@ -180,6 +210,10 @@ export function MessageThread({
         </div>
       </header>
 
+      {catchup && onClearCatchup && (
+        <ThreadCatchupPanel catchup={catchup} onDismiss={onClearCatchup} />
+      )}
+
       <div className="flex-1 overflow-y-auto px-4 md:px-6 py-4 space-y-2.5">
         {messages.map((msg) => {
           const isOwn = msg.senderId === currentUserId;
@@ -208,6 +242,38 @@ export function MessageThread({
                 )}
 
                 {msg.body && <p className="text-sm whitespace-pre-wrap break-words">{msg.body}</p>}
+
+                {msg.aiMeta.status === "ENRICHED" && msg.aiMeta.actions.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {msg.aiMeta.actions.map((action, idx) => {
+                      const chipKey = `${msg.id}:${idx}`;
+                      const accepted = Boolean(acceptedChips[chipKey]);
+                      return (
+                        <button
+                          key={chipKey}
+                          type="button"
+                          onClick={() =>
+                            setAcceptedChips((prev) => ({ ...prev, [chipKey]: true }))
+                          }
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium border transition ${
+                            accepted
+                              ? "bg-emerald-600 text-white border-emerald-600"
+                              : "bg-white/90 text-emerald-800 border-emerald-300 hover:bg-emerald-50"
+                          }`}
+                        >
+                          {action.type === "CALENDAR_EVENT" ? (
+                            <CalendarPlus className="h-3 w-3" />
+                          ) : (
+                            <CheckSquare className="h-3 w-3" />
+                          )}
+                          <span>
+                            {accepted ? `Saved: ${action.title}` : action.title}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] opacity-75">
                   <button

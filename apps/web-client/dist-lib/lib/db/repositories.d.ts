@@ -1,4 +1,4 @@
-import { type MediaAttachment, type MessageContentType, type ReplyPreview, type WsMessageNewPayload } from "@katsapp/shared-types";
+import { type AiMeta, type MediaAttachment, type MessageContentType, type ReplyPreview, type WsMessageNewPayload } from "@katsapp/shared-types";
 import type { KatsappLocalDb, LocalConversation, LocalMessage, OutboxItem } from "./schema.js";
 export declare function formatLocalPreview(contentType: MessageContentType, bodyText: string | null): string;
 export declare function getDeltaCursor(db: KatsappLocalDb): Promise<string | null>;
@@ -47,4 +47,5 @@ export declare function getMessagesForConversation(db: KatsappLocalDb, conversat
 export declare function getConversationsSorted(db: KatsappLocalDb): Promise<LocalConversation[]>;
 export declare function getPendingOutbox(db: KatsappLocalDb): Promise<OutboxItem[]>;
 export declare function clearConversationUnread(db: KatsappLocalDb, conversationId: string): Promise<void>;
+export declare function applyMessageAiEnriched(db: KatsappLocalDb, messageId: string, aiMeta: AiMeta): Promise<void>;
 //# sourceMappingURL=repositories.d.ts.map

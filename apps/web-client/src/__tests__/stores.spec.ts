@@ -123,5 +123,17 @@ describe("@katsapp/web-client Zustand chat store", () => {
       createdAt: new Date().toISOString()
     });
     expect(mockRealtime.sendReceipt).toHaveBeenCalledWith(convId, incomingId, "READ");
+
+    // Live AI enrichment event updates message aiMeta in store + Dexie
+    await store.getState().handleAiEnriched({
+      messageId: optimistic.id,
+      conversationId: convId,
+      aiMeta: {
+        status: "ENRICHED",
+        intent: "TASK",
+        actions: [{ type: "TASK_ITEM", title: "Follow up on deployment" }]
+      }
+    });
+    expect(store.getState().messagesByConv[convId]?.[0]?.aiMeta.status).toBe("ENRICHED");
   });
 });
