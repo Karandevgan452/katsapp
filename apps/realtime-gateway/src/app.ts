@@ -17,7 +17,8 @@ import {
   UuidSchema,
   WsMessageSendPayloadSchema,
   WsReceiptUpdatePayloadSchema,
-  WsTypingUpdatePayloadSchema
+  WsTypingUpdatePayloadSchema,
+  WsWebRtcSignalEventSchema
 } from "@katsapp/shared-types";
 import {
   type ConversationAccessResolver,
@@ -251,6 +252,54 @@ export async function createRealtimeGateway(
       io.to(`conv:${parsed.data.conversationId}`).emit("receipt:updated", receiptEvent);
       ack?.({ ok: true });
     });
+
+    // WebRTC 1:1 & Group Calling Signaling (with membership + blocklist authorization)
+    const WEBRTC_EVENTS = [
+      "call:offer",
+      "call:answer",
+      "call:ice_candidate",
+      "call:hangup"
+    ] as const;
+
+    for (const signalEvent of WEBRTC_EVENTS) {
+      socket.on(signalEvent, async (rawPayload, ack?: (res: unknown) => void) => {
+        const parsed = WsWebRtcSignalEventSchema.safeParse({
+          event: signalEvent,
+          payload: unwrapWsPayload(rawPayload)
+        });
+        if (!parsed.success) {
+          ack?.({ ok: false, code: "INVALID_SIGNAL_PAYLOAD" });
+          return;
+        }
+
+        const { conversationId, targetUserId, callId, sdpOrCandidate } = parsed.data.payload;
+        if (targetUserId === user.userId) {
+          ack?.({ ok: false, code: "CANNOT_SIGNAL_SELF" });
+          return;
+        }
+
+        const [senderAccess, targetAccess] = await Promise.all([
+          deps.accessResolver.checkAccess(user.userId, conversationId),
+          deps.accessResolver.checkAccess(targetUserId, conversationId)
+        ]);
+        if (!senderAccess.allowed || !targetAccess.allowed) {
+          ack?.({
+            ok: false,
+            code: senderAccess.reason ?? targetAccess.reason ?? "FORBIDDEN"
+          });
+          return;
+        }
+
+        io.to(`user:${targetUserId}`).emit(signalEvent, {
+          fromUserId: user.userId,
+          conversationId,
+          targetUserId,
+          callId,
+          ...(sdpOrCandidate ? { sdpOrCandidate } : {})
+        });
+        ack?.({ ok: true });
+      });
+    }
 
     socket.on("disconnect", async () => {
       await removeUserSocket(deps.redis, user.userId, socket.id);

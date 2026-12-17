@@ -1,16 +1,17 @@
 import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
-import type {
-  MediaAttachment,
-  MessageContentType,
-  ReplyPreview,
-  SemanticSearchResponse,
-  ThreadCatchupResponse,
-  WsMessageAckPayload,
-  WsMessageAiEnrichedPayload,
-  WsMessageNewPayload
+import {
+  type CreateStoryRequest,
+  type MediaAttachment,
+  type MessageContentType,
+  type ReplyPreview,
+  type SemanticSearchResponse,
+  type ThreadCatchupResponse,
+  type WsMessageAckPayload,
+  type WsMessageAiEnrichedPayload,
+  type WsMessageNewPayload
 } from "@katsapp/shared-types";
-import type { KatsappApiClient, ServerConversation } from "../lib/api/client.js";
+import type { KatsappApiClient, ServerConversation, StoryFeedItem } from "../lib/api/client.js";
 import {
   applyConversationReceipt,
   applyMessageAiEnriched,
@@ -31,7 +32,12 @@ import type {
   LocalMessage
 } from "../lib/db/schema.js";
 import { KatsappLocalDb as LocalDbClass } from "../lib/db/schema.js";
-import { RealtimeClient } from "../lib/realtime/socket.js";
+import { RealtimeClient, type WebRtcSignalInbound } from "../lib/realtime/socket.js";
+import {
+  type ActiveCallState,
+  type CallKind,
+  transitionCallState
+} from "../lib/webrtc/call-machine.js";
 import { defaultApiClient } from "./auth-store.js";
 
 export interface ChatState {
@@ -45,6 +51,8 @@ export interface ChatState {
   isSyncing: boolean;
   replyDraft: ReplyPreview | null;
   catchupByConv: Record<string, ThreadCatchupResponse | undefined>;
+  stories: StoryFeedItem[];
+  activeCall: ActiveCallState | null;
 
   initializeLocal: (userId: string) => Promise<void>;
   connectRealtime: (userId: string, accessToken: string) => void;
@@ -82,6 +90,15 @@ export interface ChatState {
   toggleMuteConversation: (conversationId: string, isMuted: boolean) => Promise<void>;
   toggleBlockUser: (targetUserId: string, block: boolean) => Promise<void>;
   sendTyping: (conversationId: string, isTyping: boolean) => void;
+  loadStoriesFeed: () => Promise<void>;
+  createStory: (req: CreateStoryRequest) => Promise<StoryFeedItem>;
+  markStoryViewed: (storyId: string) => Promise<void>;
+  startCall: (conversationId: string, peerUserId: string, peerName: string, kind: CallKind) => void;
+  acceptCall: () => void;
+  hangupCall: () => void;
+  toggleCallMute: () => void;
+  toggleCallCamera: () => void;
+  handleIncomingCallSignal: (signal: WebRtcSignalInbound) => void;
 }
 
 function mapServerConversation(
@@ -121,6 +138,7 @@ export function createChatStore(deps: {
     | "sendTyping"
     | "joinConversation"
     | "sendHeartbeat"
+    | "sendCallSignal"
   >;
 }) {
   return createStore<ChatState>((set, get) => ({
@@ -134,6 +152,8 @@ export function createChatStore(deps: {
     isSyncing: false,
     replyDraft: null,
     catchupByConv: {},
+    stories: [],
+    activeCall: null,
 
     async initializeLocal(userId: string) {
       const [conversations, contacts] = await Promise.all([
@@ -179,6 +199,9 @@ export function createChatStore(deps: {
         },
         onAiEnriched: (payload) => {
           void get().handleAiEnriched(payload);
+        },
+        onCallSignal: (signal) => {
+          get().handleIncomingCallSignal(signal);
         }
       });
     },
@@ -481,6 +504,113 @@ export function createChatStore(deps: {
 
     sendTyping(conversationId: string, isTyping: boolean) {
       deps.realtime.sendTyping(conversationId, isTyping);
+    },
+
+    async loadStoriesFeed() {
+      const { stories } = await deps.apiClient.getStoriesFeed();
+      set({ stories });
+    },
+
+    async createStory(req) {
+      const { story } = await deps.apiClient.createStory(req);
+      set((state) => ({ stories: [story, ...state.stories] }));
+      return story;
+    },
+
+    async markStoryViewed(storyId) {
+      await deps.apiClient.viewStory(storyId);
+      const userId = get().currentUserId;
+      if (!userId) return;
+      set((state) => ({
+        stories: state.stories.map((s) =>
+          s._id === storyId && !s.viewers.some((v) => v.userId === userId)
+            ? { ...s, viewers: [...s.viewers, { userId, viewedAt: new Date().toISOString() }] }
+            : s
+        )
+      }));
+    },
+
+    startCall(conversationId, peerUserId, peerName, kind) {
+      const callId = crypto.randomUUID();
+      const next = transitionCallState(get().activeCall, {
+        type: "START_OUTGOING",
+        callId,
+        conversationId,
+        peerUserId,
+        peerName,
+        kind
+      });
+      set({ activeCall: next });
+      deps.realtime.sendCallSignal("call:offer", {
+        conversationId,
+        targetUserId: peerUserId,
+        callId,
+        sdpOrCandidate: { type: "offer", kind }
+      });
+    },
+
+    acceptCall() {
+      const current = get().activeCall;
+      if (!current) return;
+      const next = transitionCallState(current, { type: "ACCEPT_INCOMING" });
+      set({ activeCall: next });
+      deps.realtime.sendCallSignal("call:answer", {
+        conversationId: current.conversationId,
+        targetUserId: current.peerUserId,
+        callId: current.callId,
+        sdpOrCandidate: { type: "answer", kind: current.kind }
+      });
+    },
+
+    hangupCall() {
+      const current = get().activeCall;
+      if (current) {
+        deps.realtime.sendCallSignal("call:hangup", {
+          conversationId: current.conversationId,
+          targetUserId: current.peerUserId,
+          callId: current.callId
+        });
+      }
+      set({ activeCall: transitionCallState(current, { type: "HANGUP" }) });
+    },
+
+    toggleCallMute() {
+      set((state) => ({
+        activeCall: transitionCallState(state.activeCall, { type: "TOGGLE_MUTE" })
+      }));
+    },
+
+    toggleCallCamera() {
+      set((state) => ({
+        activeCall: transitionCallState(state.activeCall, { type: "TOGGLE_CAMERA" })
+      }));
+    },
+
+    handleIncomingCallSignal(signal) {
+      if (signal.event === "call:offer") {
+        const conv = get().conversations.find((c) => c.id === signal.conversationId);
+        const peer = conv?.participants.find((p) => p.userId === signal.fromUserId);
+        const kind = (signal.sdpOrCandidate?.kind === "VIDEO" ? "VIDEO" : "AUDIO") as CallKind;
+        set((state) => ({
+          activeCall: transitionCallState(state.activeCall, {
+            type: "INCOMING_OFFER",
+            callId: signal.callId,
+            conversationId: signal.conversationId,
+            peerUserId: signal.fromUserId,
+            peerName: peer?.displayName ?? "Incoming Caller",
+            kind,
+            offer: signal.sdpOrCandidate ?? {}
+          })
+        }));
+      } else if (signal.event === "call:answer") {
+        set((state) => ({
+          activeCall: transitionCallState(state.activeCall, { type: "REMOTE_ANSWERED" })
+        }));
+      } else if (signal.event === "call:hangup") {
+        set((state) => ({
+          activeCall: transitionCallState(state.activeCall, { type: "HANGUP" })
+        }));
+      }
     }
   }));
 }

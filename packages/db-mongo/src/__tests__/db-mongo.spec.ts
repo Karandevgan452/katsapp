@@ -1,8 +1,11 @@
+import { ObjectId } from "mongodb";
 import { describe, expect, it, vi } from "vitest";
 import { generateUuidV7 } from "@katsapp/shared-types";
 import {
+  createStory,
   ensureMongoIndexes,
   type MessageDocument,
+  recordStoryView,
   STORY_TTL_SECONDS,
   upsertMessageIdempotent
 } from "../index.js";
@@ -62,5 +65,25 @@ describe("@katsapp/db-mongo unit", () => {
       { $setOnInsert: doc },
       { upsert: true }
     );
+  });
+
+  it("creates stories and deduplicates viewer updates by userId", async () => {
+    const fakeObjectId = new ObjectId();
+    const insertOne = vi.fn().mockResolvedValue({ insertedId: fakeObjectId });
+    const created = await createStory({ insertOne }, {
+      userId: "u-1",
+      mediaType: "TEXT",
+      caption: "Phase 5!"
+    });
+    expect(created._id).toEqual(fakeObjectId);
+    expect(created.viewers).toEqual([]);
+
+    const updateOne = vi
+      .fn()
+      .mockResolvedValueOnce({ modifiedCount: 1 })
+      .mockResolvedValueOnce({ modifiedCount: 0 });
+    expect(await recordStoryView({ updateOne }, fakeObjectId.toHexString(), "u-2")).toBe(true);
+    expect(await recordStoryView({ updateOne }, fakeObjectId.toHexString(), "u-2")).toBe(false);
+    expect(await recordStoryView({ updateOne }, "not-an-object-id", "u-2")).toBe(false);
   });
 });

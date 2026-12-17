@@ -186,5 +186,23 @@ export class KatsappApiClient {
             body: JSON.stringify({})
         });
     }
+    async createStory(req) {
+        return this.request("/v1/stories", {
+            method: "POST",
+            body: JSON.stringify(req)
+        });
+    }
+    async getStoriesFeed() {
+        return this.request("/v1/stories/feed");
+    }
+    async viewStory(storyId) {
+        return this.request(`/v1/stories/${encodeURIComponent(storyId)}/view`, {
+            method: "POST",
+            body: JSON.stringify({})
+        });
+    }
+    async getIceServers() {
+        return this.request("/v1/calls/ice-servers");
+    }
 }
 //# sourceMappingURL=client.js.map

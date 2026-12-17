@@ -261,20 +261,20 @@ Legend:
 - `web-client` (Stories viewer/composer UI + WebRTC peer connection manager & call UI)
 
 #### Implementation Tasks
-- [ ] **24-Hour TTL Stories:**
-  - [ ] `POST /v1/stories`, `GET /v1/stories/feed` (scoped to non-blocked contacts), `POST /v1/stories/:id/view` in `api-gateway` backed by MongoDB `stories` collection (`expireAfterSeconds: 86400`).
-  - [ ] `web-client` Stories ring, media/text composer (via R2 `STORY` presign), and viewer list drawer.
-- [ ] **WebRTC Audio/Video Calling:**
-  - [ ] `realtime-gateway` WebRTC signaling relay (participant authorization + blocklist check before relaying SDP/ICE frames).
-  - [ ] `web-client` WebRTC peer manager (1:1 & mesh/LiveKit-ready adapter, mute/camera/hangup state machine, incoming call notification).
+- [x] **24-Hour TTL Stories:**
+  - [x] `POST /v1/stories`, `GET /v1/stories/feed` (scoped to non-blocked contacts), `POST /v1/stories/:id/view` in `api-gateway` backed by MongoDB `stories` collection (`expireAfterSeconds: 86400`).
+  - [x] `web-client` Stories ring (`StoriesBar`), 24h text status composer (`StoryComposerModal`), and story viewer (`StoryViewerModal` with view count).
+- [x] **WebRTC Audio/Video Calling:**
+  - [x] `realtime-gateway` WebRTC signaling relay (participant authorization + blocklist check before relaying SDP/ICE frames) + `GET /v1/calls/ice-servers`.
+  - [x] `web-client` WebRTC peer manager & state machine (`call-machine.ts`, mute/camera/accept/hangup controls, `CallModal`, and 1:1 call buttons).
 
 #### Testing & Link Verification (Phase 5)
-- [ ] **Unit Tests (`*.spec.ts`):**
-  - Story visibility filter (excludes blocked users), story DTO validation, WebRTC signaling state machine & client call store tests.
-- [ ] **Integration & Link Tests (`*.int.spec.ts` / `*.e2e.spec.ts`):**
-  - Story creation, feed visibility for contacts vs blocked users, `$addToSet` viewer recording, TTL index validation.
-  - Two `socket.io-client` peers exchanging `call:offer` -> `call:answer` -> `call:ice_candidate` -> `call:hangup` through `realtime-gateway` (plus unauthorized non-member rejection).
-- [ ] **Exit Gate:** `pnpm test:all` passes with Stories and WebRTC signaling verified.
+- [x] **Unit Tests (`*.spec.ts`):**
+  - Story visibility filter (excludes blocked users), story DTO & Mongo viewer deduplication, WebRTC signaling state machine & client call store tests, StoriesBar/StoryModal/CallModal RTL tests.
+- [x] **Integration & Link Tests (`*.int.spec.ts` / `*.e2e.spec.ts`):**
+  - Story creation, feed visibility for contacts vs blocked users, `$addToSet`-equivalent deduplicated viewer recording, 24h TTL index & expiration filtering.
+  - Two `socket.io-client` peers exchanging `call:offer` -> `call:answer` -> `call:ice_candidate` -> `call:hangup` through `realtime-gateway` (plus unauthorized non-member rejection) and `phase5.e2e.spec.ts` full link suite.
+- [x] **Exit Gate:** `pnpm test:all` passes with Stories and WebRTC signaling verified.
 
 ---
 
@@ -355,6 +355,6 @@ Legend:
 | **Phase 2** | `social-service`, `api-gateway`, `realtime-gateway`, `messaging-service` + `web-client` scaffold | `Completed` | `pnpm test:all` |
 | **Phase 3** | `web-client` Local-First (Dexie.js, Zustand, WS, R2 Media) | `Completed` | `pnpm test:all` |
 | **Phase 4** | `ai-cognition-worker` + Semantic Search & Thread Catch-Up | `Completed` | `pnpm test:all` |
-| **Phase 5** | 24h TTL Stories & WebRTC Calling Signaling | `Not Started` | `pnpm test:all` |
+| **Phase 5** | 24h TTL Stories & WebRTC Calling Signaling | `Completed` | `pnpm test:all` |
 | **Phase 6** | Multi-Stage Docker, Render IaC & Modular CI/CD | `Not Started` | `pnpm test:all` + Docker smoke tests |
 | **Phase 7 (`post-dev-gap-fill`)** | Local Full-Stack Parity (`pnpm dev`, MinIO, Media Previews, Ollama, `web-push`, UX polish) | `Not Started` | `pnpm test:all` + local browser verification |

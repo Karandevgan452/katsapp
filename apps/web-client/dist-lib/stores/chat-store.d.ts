@@ -1,7 +1,8 @@
-import type { MediaAttachment, MessageContentType, ReplyPreview, SemanticSearchResponse, ThreadCatchupResponse, WsMessageAckPayload, WsMessageAiEnrichedPayload, WsMessageNewPayload } from "@katsapp/shared-types";
-import type { KatsappApiClient } from "../lib/api/client.js";
+import { type CreateStoryRequest, type MediaAttachment, type MessageContentType, type ReplyPreview, type SemanticSearchResponse, type ThreadCatchupResponse, type WsMessageAckPayload, type WsMessageAiEnrichedPayload, type WsMessageNewPayload } from "@katsapp/shared-types";
+import type { KatsappApiClient, StoryFeedItem } from "../lib/api/client.js";
 import type { KatsappLocalDb, LocalContact, LocalConversation, LocalMessage } from "../lib/db/schema.js";
-import { RealtimeClient } from "../lib/realtime/socket.js";
+import { RealtimeClient, type WebRtcSignalInbound } from "../lib/realtime/socket.js";
+import { type ActiveCallState, type CallKind } from "../lib/webrtc/call-machine.js";
 export interface ChatState {
     currentUserId: string | null;
     conversations: LocalConversation[];
@@ -13,6 +14,8 @@ export interface ChatState {
     isSyncing: boolean;
     replyDraft: ReplyPreview | null;
     catchupByConv: Record<string, ThreadCatchupResponse | undefined>;
+    stories: StoryFeedItem[];
+    activeCall: ActiveCallState | null;
     initializeLocal: (userId: string) => Promise<void>;
     connectRealtime: (userId: string, accessToken: string) => void;
     disconnectRealtime: () => void;
@@ -49,11 +52,20 @@ export interface ChatState {
     toggleMuteConversation: (conversationId: string, isMuted: boolean) => Promise<void>;
     toggleBlockUser: (targetUserId: string, block: boolean) => Promise<void>;
     sendTyping: (conversationId: string, isTyping: boolean) => void;
+    loadStoriesFeed: () => Promise<void>;
+    createStory: (req: CreateStoryRequest) => Promise<StoryFeedItem>;
+    markStoryViewed: (storyId: string) => Promise<void>;
+    startCall: (conversationId: string, peerUserId: string, peerName: string, kind: CallKind) => void;
+    acceptCall: () => void;
+    hangupCall: () => void;
+    toggleCallMute: () => void;
+    toggleCallCamera: () => void;
+    handleIncomingCallSignal: (signal: WebRtcSignalInbound) => void;
 }
 export declare function createChatStore(deps: {
     db: KatsappLocalDb;
     apiClient: KatsappApiClient;
-    realtime: Pick<RealtimeClient, "connect" | "disconnect" | "isConnected" | "sendMessage" | "sendReceipt" | "sendTyping" | "joinConversation" | "sendHeartbeat">;
+    realtime: Pick<RealtimeClient, "connect" | "disconnect" | "isConnected" | "sendMessage" | "sendReceipt" | "sendTyping" | "joinConversation" | "sendHeartbeat" | "sendCallSignal">;
 }): import("zustand").StoreApi<ChatState>;
 export declare const defaultLocalDb: KatsappLocalDb;
 export declare const defaultRealtimeClient: RealtimeClient;

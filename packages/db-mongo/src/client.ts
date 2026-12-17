@@ -1,4 +1,4 @@
-import { type Collection, type Db, MongoClient } from "mongodb";
+import { type Collection, type Db, MongoClient, ObjectId } from "mongodb";
 import type { MessageDocument, StoryDocument } from "./types.js";
 
 export const MONGO_COLLECTIONS = {
@@ -70,4 +70,68 @@ export async function findMessagesByConversation(
   const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
   const filter = options.beforeId ? { convId, _id: { $lt: options.beforeId } } : { convId };
   return messages.find(filter).sort({ _id: -1 }).limit(limit).toArray();
+}
+
+export interface CreateStoryInput {
+  userId: string;
+  mediaType: "TEXT" | "IMAGE" | "VIDEO";
+  r2Key?: string | null;
+  caption?: string | null;
+  bgColor?: string | null;
+  createdAt?: Date;
+}
+
+export async function createStory(
+  stories: Pick<Collection<StoryDocument>, "insertOne">,
+  input: CreateStoryInput
+): Promise<StoryDocument & { _id: ObjectId }> {
+  const doc: StoryDocument = {
+    userId: input.userId,
+    mediaType: input.mediaType,
+    r2Key: input.r2Key ?? null,
+    caption: input.caption ?? null,
+    bgColor: input.bgColor ?? "#10b981",
+    viewers: [],
+    createdAt: input.createdAt ?? new Date()
+  };
+  const result = await stories.insertOne(doc);
+  return { ...doc, _id: result.insertedId };
+}
+
+export async function findVisibleStories(
+  stories: Collection<StoryDocument>,
+  visibleUserIds: string[],
+  now = new Date()
+): Promise<Array<StoryDocument & { _id: ObjectId }>> {
+  if (visibleUserIds.length === 0) {
+    return [];
+  }
+  const cutoff = new Date(now.getTime() - STORY_TTL_SECONDS * 1000);
+  return stories
+    .find({
+      userId: { $in: visibleUserIds },
+      createdAt: { $gte: cutoff }
+    })
+    .sort({ createdAt: -1 })
+    .limit(200)
+    .toArray() as Promise<Array<StoryDocument & { _id: ObjectId }>>;
+}
+
+/**
+ * Records a story view idempotently (at most once per viewerUserId).
+ */
+export async function recordStoryView(
+  stories: Pick<Collection<StoryDocument>, "updateOne">,
+  storyId: string,
+  viewerUserId: string,
+  viewedAt = new Date()
+): Promise<boolean> {
+  if (!ObjectId.isValid(storyId)) {
+    return false;
+  }
+  const result = await stories.updateOne(
+    { _id: new ObjectId(storyId), "viewers.userId": { $ne: viewerUserId } },
+    { $push: { viewers: { userId: viewerUserId, viewedAt } } }
+  );
+  return result.modifiedCount > 0;
 }

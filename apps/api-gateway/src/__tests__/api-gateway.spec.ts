@@ -7,6 +7,7 @@ import {
 } from "../ai.js";
 import { extractBearerToken, signAccessToken, verifyAccessToken } from "../jwt.js";
 import { buildR2ObjectKey, sanitizeFileName } from "../media.js";
+import { buildIceServersConfig, filterVisibleStoryAuthors } from "../stories.js";
 
 const TEST_SECRET = "test-jwt-secret-key-with-at-least-32-characters";
 
@@ -52,5 +53,25 @@ describe("@katsapp/api-gateway unit", () => {
     const summary = await fallbackAi.summarizeThread(msgs.slice(0, 3));
     expect(summary.keyDecisions.length).toBeGreaterThanOrEqual(1);
     expect(summary.mentions).toContain("@bob");
+  });
+
+  it("filters blocked authors from story visibility and builds ICE server config", () => {
+    const visible = filterVisibleStoryAuthors(
+      "u-me",
+      ["u-friend", "u-blocked", "u-me"],
+      new Set(["u-blocked"])
+    );
+    expect(visible).toEqual(["u-me", "u-friend"]);
+
+    const stunOnly = buildIceServersConfig({});
+    expect(stunOnly).toEqual([{ urls: "stun:stun.l.google.com:19302" }]);
+
+    const withTurn = buildIceServersConfig({
+      TURN_URL: "turn:turn.example.com:3478",
+      TURN_USERNAME: "u1",
+      TURN_CREDENTIAL: "p1"
+    });
+    expect(withTurn).toHaveLength(2);
+    expect(withTurn[1]?.urls).toBe("turn:turn.example.com:3478");
   });
 });

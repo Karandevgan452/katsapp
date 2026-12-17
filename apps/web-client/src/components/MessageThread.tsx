@@ -11,14 +11,17 @@ import {
   CheckSquare,
   Clock,
   Paperclip,
+  Phone,
   Reply,
   Send,
   ShieldCheck,
   Sparkles,
+  Video,
   X
 } from "lucide-react";
 import type { MediaAttachment, ReplyPreview, ThreadCatchupResponse } from "@katsapp/shared-types";
 import type { LocalConversation, LocalMessage, LocalMessageStatus } from "../lib/db/schema.js";
+import type { CallKind } from "../lib/webrtc/call-machine.js";
 import { getConversationDisplayTitle } from "./ChatSidebar.js";
 import { ThreadCatchupPanel } from "./ThreadCatchupPanel.js";
 
@@ -38,6 +41,7 @@ export interface MessageThreadProps {
   onToggleBlock: (targetUserId: string, block: boolean) => Promise<void>;
   onRequestCatchup?: () => Promise<void>;
   onClearCatchup?: () => void;
+  onStartCall?: (peerUserId: string, peerName: string, kind: CallKind) => void;
 }
 
 export function MessageStatusTicks({ status }: { status: LocalMessageStatus }) {
@@ -71,7 +75,8 @@ export function MessageThread({
   onToggleMute,
   onToggleBlock,
   onRequestCatchup,
-  onClearCatchup
+  onClearCatchup,
+  onStartCall
 }: MessageThreadProps) {
   const [text, setText] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -147,6 +152,26 @@ export function MessageThread({
         </div>
 
         <div className="flex items-center gap-2">
+          {directPeer && onStartCall && (
+            <>
+              <button
+                type="button"
+                aria-label="Audio call"
+                onClick={() => onStartCall(directPeer.userId, title, "AUDIO")}
+                className="rounded-xl border border-[#dce8e0] bg-[#f9fcfa] hover:bg-emerald-50 p-1.5 text-emerald-700 transition"
+              >
+                <Phone className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Video call"
+                onClick={() => onStartCall(directPeer.userId, title, "VIDEO")}
+                className="rounded-xl border border-[#dce8e0] bg-[#f9fcfa] hover:bg-emerald-50 p-1.5 text-emerald-700 transition"
+              >
+                <Video className="h-4 w-4" />
+              </button>
+            </>
+          )}
           {onRequestCatchup && (
             <button
               type="button"
